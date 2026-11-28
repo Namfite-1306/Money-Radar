@@ -1,0 +1,139 @@
+"""stock-report must be cheap: one symbol, no dashboard rebuild, no writes."""
+from datetime import timedelta
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import app
+import collect_ssi
+import market_monitor as monitor
+from events import init_store
+from market_store import save_catalog
+from radar import database
+from test_monitor import START, trade
+
+
+def blocked(*args, **kwargs):
+    raise AssertionError("the heavy dashboard/flow pipeline must not run for a stock report")
+
+
+class StockReportTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "report.sqlite3"
+        with database(self.path) as db:
+            save_catalog(db, START.date().isoformat(), {"HOSE": [{"symbol": "HPG", "stockType": "Stock"},
+                                                                   {"symbol": "FPT", "stockType": "Stock"}]})
+        with database(self.path) as db:
+            init_store(db)
+        feed = collect_ssi.Feed({"HPG": "HOSE", "FPT": "HOSE"})
+        for i in range(9):
+            for symbol, step in (("HPG", 100), ("FPT", 50)):
+                frame = trade(START + timedelta(minutes=i), 25000 if i == 0 else 25100, (i + 1) * step)
+                frame["topic"], frame["data"]["s"], frame["data"]["q"] = "trade." + symbol, symbol, step
+                feed.ingest(frame, START.date())
+        with patch.object(collect_ssi, "database", lambda: database(self.path)):
+            feed.flush("receiving")
+        self.patches = [patch.object(app, "database", lambda: database(self.path)),
+                        patch.object(app, "dashboard", blocked), patch.object(app, "ssi", blocked)]
+        for p in self.patches:
+            p.start()
+        app.seed_cache.clear()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        self.tmp.cleanup()
+
+    def tables(self):
+        with database(self.path) as db:
+            return {name: db.execute("SELECT COUNT(*) FROM " + name).fetchone()[0]
+                    for name in ("radar_events", "event_audit", "market_notifications", "monitor_preferences")}
+
+    def test_report_uses_only_the_requested_symbol_and_never_the_dashboard(self):
+        result = app.stock_monitor("ssi", None, "HPG")
+        self.assertEqual(result["day"], START.date().isoformat())
+        self.assertEqual([r["symbol"] for r in result["stocks"]], ["HPG"])
+        self.assertEqual(result["stocks"][0]["slot"], "09:24")        # newest window, not the first
+        self.assertEqual(app.stock_monitor("ssi", None, "NOPE")["stocks"], [])
+
+    def test_symbol_filter_gives_the_same_window_as_the_full_scan(self):
+        with database(self.path) as db:
+            everyone = monitor.stored_windows(db, None, START.date().isoformat())
+            alone = monitor.stored_windows(db, None, START.date().isoformat(), "HPG")
+        self.assertEqual(alone, [r for r in everyone if r["symbol"] == "HPG"])
+        self.assertEqual({r["symbol"] for r in alone}, {"HPG"})
+
+    def test_requested_day_falls_back_to_the_newest_session(self):
+        self.assertEqual(app.stock_monitor("ssi", "2020-01-01", "HPG")["day"], START.date().isoformat())
+        self.assertEqual(app.stock_monitor("ssi", START.date().isoformat(), "HPG")["day"], START.date().isoformat())
+        with database(self.path) as db:
+            self.assertEqual(app.known_day(db, "2026-11-16"), "2026-11-16")
+            self.assertEqual(app.known_day(db, "2026-11-17"), "2026-11-16")
+
+    def test_an_empty_store_gives_an_empty_report_instead_of_an_error(self):
+        with database(self.path) as db:
+            db.execute("DELETE FROM market_samples")
+        result = app.stock_monitor("ssi", None, "HPG")
+        self.assertEqual(result["stocks"], [])
+        with database(self.path) as db:
+            report = monitor.stock_report(db, "HPG", result, True)
+        self.assertIsNone(report["current"])
+        self.assertEqual(report["explanation"]["status"], "unconfirmed")
+
+    def test_building_a_report_writes_nothing(self):
+        before = self.tables()
+        with database(self.path) as db:
+            monitor.stock_report(db, "HPG", app.stock_monitor("ssi", None, "HPG"), True)
+        self.assertEqual(self.tables(), before)
+        self.assertEqual(before["radar_events"], 0)
+
+    def test_demo_report_filters_the_simulation_to_the_symbol(self):
+        rows = [dict(day="2026-10-20", board="HOSE", symbol=s, slot="14:30", price=25000, price_return=.001,
+                     value=1_000_000_000, buy_active=1000, sell_active=200, whale_val=0, observed=None,
+                     relative_value=None, history=0) for s in ("HPG", "FPT")]
+        with patch.object(app, "simulation_history", lambda seeds: ([], ["2026-10-20"])), \
+                patch.object(app, "simulation_day", lambda seeds, day: rows), \
+                patch.object(app, "simulation_seeds", lambda connection: (("HOSE", "HPG", 1, 1, 1, 25000),)):
+            result = app.stock_monitor("demo", None, "FPT")
+            self.assertEqual((result["day"], [r["symbol"] for r in result["stocks"]]), ("2026-10-20", ["FPT"]))
+        with patch.object(app, "simulation_seeds", lambda connection: ()):
+            app.seed_cache.clear()
+            self.assertEqual(app.stock_monitor("demo", None, "FPT"), {"source": "demo", "day": None, "stocks": []})
+
+    def test_query_plans_use_the_indexes(self):
+        with database(self.path) as db:
+            plan = " ".join(r[3] for r in db.execute(
+                "EXPLAIN QUERY PLAN SELECT day,payload FROM daily_summaries WHERE symbol=? AND day<=? "
+                "ORDER BY day DESC LIMIT 1", ("HPG", "9999")))
+            self.assertIn("daily_summaries_symbol", plan)
+            for table, column in app.SESSION_TABLES:
+                plan = " ".join(r[3] for r in db.execute(
+                    "EXPLAIN QUERY PLAN SELECT 1 FROM {0} WHERE {1} >= ? AND {1} < ? LIMIT 1".format(table, column),
+                    ("a", "b")))
+                self.assertIn("SEARCH", plan, table)
+
+
+class StockReportHttpTests(unittest.TestCase):
+    def test_endpoint_validates_input_and_skips_the_dashboard(self):
+        from test_events import HttpSecurityTests
+        helper = HttpSecurityTests()
+        helper.setUp()
+        try:
+            with database(helper.path) as db:
+                save_catalog(db, "2026-11-16", {"HOSE": [{"symbol": "HPG", "stockType": "Stock"}]})
+            with patch.object(app, "dashboard", blocked):
+                status, _, body = helper.request("/api/stock-report?symbol=HPG&source=ssi")
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body)["symbol"], "HPG")
+                for query in ("symbol=%3Cscript%3E", "symbol=HPG&source=evil", "symbol=HPG&day=20261116",
+                              "symbol=HPG&day=2026-13-40", "symbol=HPG&x=1"):
+                    self.assertEqual(helper.request("/api/stock-report?" + query)[0], 400, query)
+        finally:
+            helper.tearDown()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/*.py": { "includeFiles": "{web/**,market-context.json}", "maxDuration": 15 }
+  },
+  "rewrites": [
+    { "source": "/", "destination": "/api/web?f=index.html" },
+    { "source": "/login", "destination": "/api/web?f=login.html" },
+    { "source": "/login.js", "destination": "/api/web?f=login.js" },
+    { "source": "/style.css", "destination": "/api/web?f=style.css" },
+    { "source": "/app.js", "destination": "/api/web?f=app.js" },
+    { "source": "/events-ui.js", "destination": "/api/web?f=events-ui.js" },
+    { "source": "/monitor-ui.js", "destination": "/api/web?f=monitor-ui.js" },
+    { "source": "/session-guard.js", "destination": "/api/web?f=session-guard.js" }
+  ]
+}

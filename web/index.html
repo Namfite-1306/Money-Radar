@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Radar dòng tiền và doanh nghiệp</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/session-guard.js"></script>
+  <script src="/events-ui.js" defer></script>
+  <script src="/monitor-ui.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell masthead-inner">
+      <a class="brand" href="/" aria-label="Ra-đa dòng tiền, trang đầu">
+        <svg viewBox="0 0 32 32" width="30" height="30" fill="none" aria-hidden="true">
+          <circle cx="16" cy="16" r="13"/><circle cx="16" cy="16" r="8"/>
+          <path d="M16 16l9-9"/><circle cx="16" cy="16" r="1.5" fill="currentColor"/>
+        </svg>
+        <span>Ra-đa dòng tiền</span>
+      </a>
+      <div class="feed-group">
+        <span id="market-label" class="market-label">HOSE · HNX · UPCoM</span>
+        <span id="feed" class="feed" role="status">Đang tải dữ liệu</span>
+      </div>
+    </div>
+  </header>
+  <aside class="navigation" aria-label="Điều hướng dashboard">
+    <span class="navigation-title">Không gian phân tích</span>
+    <nav id="dashboard-nav">
+      <button type="button" data-view="monitor" aria-current="page">Theo dõi cổ phiếu</button>
+      <button type="button" data-view="overview">Tổng quan</button>
+      <button type="button" data-view="events">Sự kiện dòng tiền</button>
+      <button type="button" data-view="session">Theo dõi phiên</button>
+      <button type="button" data-view="symbol">Chi tiết mã</button>
+      <button type="button" data-view="evaluation">Đánh giá cảnh báo</button>
+    </nav>
+    <div class="navigation-foot"><strong>SSI FastConnect</strong><span>HSX · HNX · UPCoM</span><span>Giờ Việt Nam · UTC+7</span></div>
+  </aside>
+  <main class="shell dashboard-main">
+    <div class="intro">
+      <div>
+        <h1 id="view-title">Theo dõi dòng tiền cổ phiếu</h1>
+        <p id="view-description">Áp lực giao dịch toàn thị trường, danh mục cảnh báo và báo cáo doanh nghiệp từ SSI.</p>
+      </div>
+      <span id="freshness" class="freshness">Giờ Việt Nam · UTC+7</span>
+    </div>
+
+    <section class="toolbar" aria-label="Bộ lọc và phát lại">
+      <label>Nguồn dữ liệu<select id="source"><option value="ssi">SSI FastConnect</option><option value="demo">Dữ liệu mô phỏng</option></select></label>
+      <label>Sàn hoặc rổ chỉ số<select id="scope"><option value="ALL">Cả 3 sàn</option></select></label>
+      <label>Phiên giao dịch<select id="day" disabled></select></label>
+    </section>
+    <p id="notice" class="notice" aria-live="polite">Đang chuẩn bị dữ liệu phiên.</p>
+
+    <section id="view-monitor" class="dashboard-view">
+      <p class="view-note" id="monitor-definition"></p>
+      <div id="monitor-urgent" class="monitor-urgent" role="alert" hidden></div>
+      <section class="panel monitor-panel">
+        <div class="panel-heading"><h2>Danh mục cần cảnh báo</h2><p>Lưu ở máy chủ cục bộ để bộ thu theo dõi ngay cả khi đóng trình duyệt. Telegram gửi đến chat đã cấu hình.</p></div>
+        <form id="monitor-form" class="monitor-form">
+          <label class="monitor-symbols">Mã cổ phiếu (cách nhau bằng dấu phẩy)<input id="monitor-symbols" placeholder="HPG, FPT, SSI" maxlength="1400" autocomplete="off"></label>
+          <label>Áp lực tối thiểu (tỷ VND)<input id="monitor-net" type="number" min="0.001" max="100000" step="0.001" value="1" required></label>
+          <label>Tỷ trọng tối thiểu (%)<input id="monitor-ratio" type="number" min="1" max="100" step="1" value="20" required></label>
+          <label class="monitor-enabled"><input id="monitor-enabled" type="checkbox"> Bật thông báo khẩn cho danh mục</label>
+          <button class="action-button" id="monitor-save" type="submit">Lưu danh mục cảnh báo</button>
+          <button class="action-button" id="monitor-reload" type="button">Tải lại danh mục đã lưu</button>
+        </form>
+        <p id="monitor-feedback" class="view-note" role="status"></p>
+      </section>
+      <section class="panel monitor-panel">
+        <div class="panel-heading"><h2>Áp lực mua/bán theo mã</h2><p id="monitor-coverage"></p><label class="monitor-search">Tìm mã<input id="monitor-search" type="search" placeholder="VD: HPG" maxlength="12"></label></div>
+        <div id="monitor-table" class="scroll-region" tabindex="0" role="region" aria-label="Theo dõi áp lực giao dịch cổ phiếu"></div>
+      </section>
+      <section class="panel monitor-panel" aria-labelledby="stock-report-heading">
+        <div class="panel-heading"><h2 id="stock-report-heading">Báo cáo cổ phiếu và nguyên nhân</h2><p>Phân biệt biến động do giá giao dịch với thay đổi của doanh nghiệp. Chỉ sử dụng dữ liệu từ SSI.</p></div>
+        <form id="stock-report-form" class="monitor-form">
+          <label>Mã cổ phiếu<input id="report-symbol" list="monitor-catalog" value="HPG" maxlength="12" required pattern="[A-Za-z0-9]+"><datalist id="monitor-catalog"></datalist></label>
+          <label class="monitor-enabled"><input id="report-explain" type="checkbox" checked> Yêu cầu kiểm tra nguyên nhân</label>
+          <button type="submit" id="report-load" class="action-button">Lập báo cáo</button>
+          <button type="button" id="report-enrich" class="action-button">Lấy BCTC và tin từ SSI MCP</button>
+        </form>
+        <div id="stock-report-content" class="stock-report-content" aria-live="polite">Chọn một mã để xem báo cáo. Chưa kết nối SSI MCP thì hệ thống sẽ để trống phần dữ liệu chưa có.</div>
+      </section>
+    </section>
+    <section id="view-overview" class="dashboard-view" hidden>
+      <section class="data-status" aria-labelledby="data-heading">
+        <div><h2 id="data-heading">Trạng thái dữ liệu</h2><p id="data-description">Đang kiểm tra dữ liệu đã lưu.</p></div>
+        <button id="overview-demo" type="button">Khám phá bằng mô phỏng</button>
+      </section>
+    <section id="benchmarks" class="panel benchmarks" aria-labelledby="benchmark-heading" hidden>
+      <div class="panel-heading daily-heading">
+        <h2 id="benchmark-heading">Chỉ số thị trường</h2>
+        <p id="benchmark-date"></p>
+      </div>
+      <div id="benchmark-list" class="benchmark-list"></div>
+    </section>
+    <section id="daily-panel" class="panel daily-panel" aria-labelledby="daily-heading" hidden>
+      <div class="panel-heading daily-heading">
+        <div><h2 id="daily-heading">Dữ liệu cuối ngày</h2><p id="daily-caption"></p></div>
+        <p id="daily-index" class="daily-index" hidden></p>
+      </div>
+      <dl class="daily-metrics" id="daily-metrics"></dl>
+      <details class="daily-details" id="daily-details" hidden>
+        <summary>10 mã có giá trị mua hoặc bán ròng lớn nhất</summary>
+        <div id="daily-table" class="scroll-region" role="region" aria-label="Bảng mua bán ròng cuối ngày" tabindex="0"></div>
+      </details>
+    </section>
+      <section class="panel overview-flow">
+        <div class="panel-heading"><h2>Những mã dẫn dòng tiền</h2><p id="overview-flow-caption">Giá trị mua bán ròng cuối ngày · tỷ đồng</p></div>
+        <div id="overview-flow"></div>
+      </section>
+      <section class="panel operations" aria-labelledby="operations-heading">
+        <div class="panel-heading"><h2 id="operations-heading">Dữ liệu và quy trình kiểm chứng</h2><p id="pipeline-context"></p></div>
+        <ol id="pipeline-steps" class="pipeline-steps"></ol>
+        <details class="operations-details"><summary>Trạng thái vận hành và bảo mật</summary><div id="operations-detail"></div></details>
+        <button type="button" id="overview-events" class="action-button">Mở danh sách sự kiện</button>
+      </section>
+    </section>
+    <section id="view-events" class="dashboard-view" hidden>
+      <p id="events-context" class="view-note"></p>
+      <div class="event-filters">
+        <label>Tìm mã<input id="event-search" type="search" placeholder="VD: HPG" maxlength="12" autocomplete="off"></label>
+        <label>Trạng thái<select id="event-state"><option value="all">Tất cả trạng thái</option><option value="new">Chưa rà soát</option><option value="reviewing">Đang rà soát</option><option value="verified">Đã kiểm chứng</option><option value="dismissed">Đã loại</option></select></label>
+        <label>Phát hiện bởi<select id="event-trigger"><option value="all">Tất cả phương pháp</option><option value="rule">Ngưỡng lịch sử</option><option value="strong">Ngưỡng dòng tiền mạnh</option><option value="ai">Isolation Forest ≥ 0,65</option></select></label>
+      </div>
+      <div class="event-workspace">
+        <section class="panel event-inbox" aria-labelledby="event-inbox-heading">
+          <div class="panel-heading"><h2 id="event-inbox-heading">Sự kiện cần kiểm tra</h2><p id="event-count" role="status"></p></div>
+          <div id="event-list"></div>
+          <div id="event-pagination" class="event-pagination"><button id="event-prev" type="button">Trước</button><span id="event-page"></span><button id="event-next" type="button">Sau</button></div>
+        </section>
+        <article id="event-dossier" class="panel event-dossier" aria-labelledby="event-title" hidden>
+          <header class="panel-heading"><h2 id="event-title" tabindex="-1"></h2><p id="event-subtitle"></p></header>
+          <button id="event-back" type="button" class="action-button">Quay lại danh sách sự kiện</button>
+          <div id="event-evidence" class="event-evidence"></div>
+          <section class="review-section" aria-labelledby="review-heading">
+            <h3 id="review-heading">Kết luận rà soát</h3>
+            <p>“Đã kiểm chứng” xác nhận bạn đã xem bằng chứng; không xác nhận dự báo giá.</p>
+            <form id="event-review-form">
+              <label>Trạng thái<select id="review-state"><option value="new">Chưa rà soát</option><option value="reviewing">Đang rà soát</option><option value="verified">Đã kiểm chứng</option><option value="dismissed">Đã loại</option></select></label>
+              <label>Ghi chú và lý do<textarea id="review-note" rows="3" maxlength="1000" placeholder="Ghi điều đã đối chiếu, yếu tố nhiễu hoặc lý do loại…"></textarea></label>
+              <button id="review-save" type="submit" class="action-button">Lưu rà soát</button>
+              <button id="review-reload" type="button" class="action-button">Tải lại bằng chứng</button>
+              <p id="review-feedback" role="status" aria-live="polite"></p>
+            </form>
+            <details id="event-audit"><summary>Lịch sử rà soát · 30 lần gần nhất</summary><ol id="event-audit-list"></ol></details>
+          </section>
+        </article>
+      </div>
+    </section>
+    <section id="view-session" class="dashboard-view" hidden>
+      <section class="session-controls" aria-label="Phân tích nội phiên">
+        <label>Khung thời gian<select id="timeframe"><option value="15">15 phút</option><option value="30">30 phút</option><option value="60">60 phút</option><option value="cum">Lũy kế phiên</option></select></label>
+        <label>Mốc kết thúc<select id="slot" disabled></select></label>
+        <label>Danh mục mã<select id="watchlist-filter"><option value="all">Tất cả mã</option><option value="custom">Danh mục của tôi</option></select></label>
+        <button id="btn-edit-watchlist" type="button">Sửa danh mục</button>
+        <button id="play" type="button" disabled>Phát lại</button>
+        <details class="export-menu"><summary>Xuất dữ liệu</summary><div>
+          <button id="btn-export-csv" type="button">Tải CSV</button>
+          <button id="btn-daily-report" type="button">Báo cáo phiên</button>
+        </div></details>
+      </section>
+    <section id="workspace" aria-labelledby="analysis-heading" hidden>
+      <div class="analysis-heading">
+        <div>
+          <h2 id="analysis-heading">Phân tích 15 phút</h2>
+          <p id="analysis-context" role="status"></p>
+        </div>
+        <button id="analysis-preview" type="button" aria-pressed="false" hidden>Xem biểu đồ mô phỏng</button>
+      </div>
+      <dl class="metrics" id="session-metrics">
+        <div><dt>Mua bán ròng</dt><dd id="net">—</dd><small>Tổng các mã trong cửa sổ</small></div>
+        <div><dt>Tỷ trọng trên thanh khoản</dt><dd id="ratio">—</dd><small>Mua bán ròng / giá trị khớp lệnh</small></div>
+        <div><dt>Độ rộng mua ròng</dt><dd id="breadth">—</dd><small>Số mã mua ròng / số mã có dữ liệu</small></div>
+        <div><dt>Cảnh báo theo quy tắc</dt><dd id="alerts-count">—</dd><small>Trong cửa sổ đang chọn</small></div>
+      </dl>
+
+      <div class="market-grid">
+        <section class="panel heat-panel">
+          <div class="panel-heading heat-heading">
+            <div>
+              <h2>Bản đồ dòng tiền</h2>
+              <p>Mua bán ròng / giá trị khớp lệnh (%)</p>
+            </div>
+            <span id="heat-selection" class="heat-selection" hidden></span>
+          </div>
+          <div id="heat-empty" class="chart-empty" hidden>
+            <h3 id="heat-empty-title">Chưa có dữ liệu nội phiên</h3>
+            <p id="heat-empty-description"></p>
+            <div class="empty-actions"><button id="empty-overview" type="button" class="action-button">Xem dữ liệu cuối ngày</button><button id="empty-demo" type="button" class="action-button">Khám phá mô phỏng</button><button id="empty-retry" type="button">Kiểm tra lại</button></div>
+            <p class="empty-footnote">Cửa sổ chỉ xuất hiện khi có hai mốc SSI hợp lệ. Dữ liệu mô phỏng luôn có nhãn riêng.</p>
+          </div>
+          <div id="heat" class="scroll-region" role="region" aria-label="Bản đồ nhiệt. Dùng phím mũi tên để di chuyển giữa các ô."></div>
+          <div id="heat-pages" class="legend" hidden>
+            <button id="heat-prev" type="button" aria-label="Trang mã trước">Trước</button>
+            <span id="heat-page" role="status"></span>
+            <button id="heat-next" type="button" aria-label="Trang mã sau">Sau</button>
+          </div>
+          <div id="heat-legend" class="legend" hidden>
+            <div class="scale" aria-label="Thang tỷ trọng từ bán ròng 20 phần trăm đến mua ròng 20 phần trăm, màu bão hòa ở hai đầu">
+              <span class="scale-sell">Bán ròng</span><span class="scale-buy">Mua ròng</span>
+              <div class="scale-ramp" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+              <div class="scale-ticks"><span>≤ −20%</span><span>0%</span><span>≥ +20%</span></div>
+            </div>
+            <span class="legend-missing"><i aria-hidden="true">–</i> Thiếu dữ liệu</span>
+          </div>
+          <div class="profile" id="profile-panel" hidden>
+            <div class="profile-heading">
+              <h3>Mua bán ròng trong phiên</h3>
+              <p>Tổng theo cửa sổ · tỷ ₫</p>
+            </div>
+            <div id="profile-chart" class="profile-chart" role="img" aria-label="Mua bán ròng theo thời gian"></div>
+          </div>
+        </section>
+        <section class="panel" id="ranking-panel">
+          <div class="panel-heading">
+            <h2>Xếp hạng theo tỷ trọng</h2>
+            <p id="ranking-caption">Trong cửa sổ đang chọn.</p>
+          </div>
+          <div id="detail" class="detail" aria-live="polite"></div>
+          <div id="ranking" class="scroll-region" role="region" aria-label="Bảng xếp hạng" tabindex="0"></div>
+        </section>
+      </div>
+
+      <section class="panel alerts">
+        <div class="panel-heading alert-heading">
+          <div><h2>Cảnh báo nổi bật trong phiên</h2><p>Hiển thị tối đa năm quan sát mỗi phương pháp.</p></div>
+          <label>Phương pháp<select id="method"><option value="rule">Quy tắc thống kê</option><option value="ai">Isolation Forest</option></select></label>
+        </div>
+        <p id="model-note" class="model-note" role="status"></p>
+        <ol id="alert-list"></ol>
+      </section>
+    </section>
+    </section>
+    <section id="view-evaluation" class="dashboard-view" hidden>
+      <p class="view-note" id="evaluation-context">Hiệu quả tính trên dữ liệu cơ sở 15 phút của sàn hoặc rổ đang chọn.</p>
+      <section class="panel study" aria-labelledby="study-heading">
+        <div class="panel-heading alert-heading">
+          <div><h2 id="study-heading">Hiệu quả sau cảnh báo</h2><p>So với các phiên trước của cùng mã và cùng khung giờ.</p></div>
+          <label class="noise-filter"><input id="exclude-noise" type="checkbox"> Loại ngày ETF và mã có thỏa thuận lớn</label>
+        </div>
+        <p id="event-note" class="model-note" hidden></p>
+        <div class="scroll-region">
+          <table class="ranking">
+            <thead><tr><th>Mốc</th><th class="number">Có cảnh báo</th><th class="number">Đối chứng</th><th class="number">Số cảnh báo</th></tr></thead>
+            <tbody id="study-results"></tbody>
+          </table>
+        </div>
+      </section>
+      <section class="panel study cumulative" aria-labelledby="cumulative-heading">
+        <div class="panel-heading alert-heading">
+          <div><h2 id="cumulative-heading">Hiệu quả lũy kế nhiều phiên</h2><p>Lợi suất theo hướng cảnh báo: mua ròng kỳ vọng tăng, bán ròng kỳ vọng giảm. Giá chưa điều chỉnh, chưa trừ phí.</p></div>
+        </div>
+        <p id="cumulative-note" class="model-note">Chọn dữ liệu SSI để xem kết quả lũy kế.</p>
+        <div class="scroll-region">
+          <table class="ranking">
+            <thead><tr><th>Mốc</th><th>Nhóm</th><th class="number">Số mẫu</th><th class="number">Thô</th><th class="number">Vượt đối chứng</th><th class="number">Vượt thị trường</th><th class="number">Đúng hướng</th></tr></thead>
+            <tbody id="cumulative-results"></tbody>
+          </table>
+        </div>
+        <p class="model-note">Khoảng tin cậy 95% lấy mẫu lại theo phiên và chỉ hiện khi có từ 5 phiên. Sự kiện cùng phiên không độc lập; số mẫu nhỏ chỉ mang tính tham khảo.</p>
+      </section>
+    </section>
+    <section id="view-symbol" class="dashboard-view" hidden>
+      <div class="symbol-picker"><label>Mã có dữ liệu nội phiên<select id="symbol-picker"><option value="">Chưa có dữ liệu</option></select></label><button id="symbol-open" type="button" disabled>Xem phân tích</button></div>
+      <p id="symbol-empty" class="view-note">Chọn dữ liệu mô phỏng hoặc một phiên SSI có bản tin nội phiên để xem đồ thị từng mã.</p>
+      <div id="symbol-charts-target"></div>
+    <section class="panel holdings-panel" aria-labelledby="holdings-heading">
+      <div class="panel-heading alert-heading">
+        <div><h2 id="holdings-heading">Danh mục tổ chức công bố</h2><p>Tỷ trọng trong danh mục quỹ và tỷ lệ sở hữu cổ phiếu theo ngày công bố.</p></div>
+        <form id="holdings-form" class="holdings-form">
+          <label>Mã cổ phiếu<input id="holdings-symbol" name="symbol" required maxlength="12" pattern="[A-Za-z0-9]+" value="HPG"></label>
+          <button type="submit">Tra cứu</button>
+        </form>
+      </div>
+      <div id="holdings-results" class="holdings-results" aria-live="polite"></div>
+    </section>
+    </section>
+    <details class="methodology">
+      <summary>Phương pháp tính và giới hạn</summary>
+      <p>Mua bán ròng là phần tăng của giá trị mua ngoại trừ phần tăng của giá trị bán ngoại giữa hai mốc. Mẫu số là giá trị khớp lệnh tính từ giá và khối lượng từng giao dịch. Hai mốc dùng bản tin gần nhất trong 5 phút. Mốc đầu phiên chiều có thể dùng số cuối phiên sáng trên cùng đoạn dữ liệu. Radar bỏ cửa sổ nếu thiếu số liệu, lũy kế giảm, luồng bị gián đoạn hoặc giá trị khớp lệnh không tăng.</p>
+      <p>Quy tắc so tỷ trọng với ngưỡng phân vị thực nghiệm 5% và 95% của cùng mã và cùng khung giờ, từ 20 đến 60 phiên hợp lệ trước đó. Isolation Forest dùng thêm thanh khoản tương đối, biến động giá và chuỗi cùng chiều, chỉ huấn luyện từ các phiên trước.</p>
+      <p>Dữ liệu nội phiên dùng thời điểm giao dịch SSI cung cấp theo giờ Việt Nam. Các cửa sổ bám theo phiên khớp lệnh liên tục của từng sàn. Dữ liệu mô phỏng phục vụ kiểm thử.</p>
+    </details>
+  </main>
+
+  <!-- Dialog Sửa Watchlist -->
+  <dialog id="modal-watchlist" class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>Cấu hình Danh mục của tôi (Watchlist)</h3>
+        <button type="button" class="btn-close" id="btn-close-watchlist" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body">
+        <p>Nhập danh sách mã cổ phiếu cần theo dõi (phân tách bằng dấu phẩy):</p>
+        <textarea id="watchlist-input" rows="4" placeholder="Ví dụ: HPG, SSI, FPT, MWG, VHM, VCB, MBB, TCB"></textarea>
+        <div class="modal-presets">
+          <span>Gợi ý nhanh:</span>
+          <div class="preset-buttons">
+            <button type="button" class="btn-preset" data-preset="HPG,SSI,FPT,VHM,VCB,MBB">Trụ VN30</button>
+            <button type="button" class="btn-preset" data-preset="FPT,MWG,PNJ,REE,TCB,MBB,ACB">Cổ phiếu kín room</button>
+            <button type="button" class="btn-preset" data-preset="SSI,VCI,VND,HCM,SHS,FTS">Nhóm Chứng khoán</button>
+            <button type="button" class="btn-preset" data-preset="VCB,BID,CTG,TCB,MBB,ACB,VPB">Nhóm Ngân hàng</button>
+            <button type="button" class="btn-preset" data-preset="HPG,HSG,NKG,DGC,DCM,DPM">Thép & Hóa chất</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-save-watchlist" class="btn-primary">Lưu danh mục</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Dialog Báo cáo tổng kết phiên -->
+  <dialog id="modal-report" class="modal-dialog">
+    <div class="modal-content modal-large">
+      <div class="modal-header">
+        <h3>Báo cáo Tổng kết Dòng tiền Khối ngoại</h3>
+        <button type="button" class="btn-close" id="btn-close-report" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body">
+        <pre id="report-content" class="report-preview"></pre>
+      </div>
+      <div class="modal-footer">
+        <span id="report-copy-feedback" class="copy-feedback" hidden>Đã sao chép vào bộ nhớ tạm!</span>
+        <button type="button" id="btn-copy-report" class="btn-primary">Sao chép Markdown</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Dialog Đồ thị & Chi tiết cổ phiếu -->
+  <section id="modal-symbol" class="symbol-analysis" hidden>
+    <div class="modal-content modal-large">
+      <div class="modal-header">
+        <div>
+          <h3 id="modal-symbol-title">Chi tiết cổ phiếu</h3>
+          <span id="modal-symbol-subtitle" class="modal-subtitle"></span>
+        </div>
+        <button type="button" class="btn-close" id="btn-close-symbol" aria-label="Quay lại theo dõi phiên">Quay lại</button>
+      </div>
+      <div class="modal-body">
+        <div class="symbol-summary-grid" id="modal-symbol-stats"></div>
+        <div class="symbol-charts">
+          <div class="chart-block">
+            <h4>Biến động giá và Mua bán ròng theo mốc</h4>
+            <div id="symbol-chart-combined" class="svg-chart-container"></div>
+          </div>
+          <div class="chart-block">
+            <h4>Đường tích lũy dòng tiền ngoại (Cumulative Net Flow)</h4>
+            <div id="symbol-chart-cumulative" class="svg-chart-container"></div>
+          </div>
+          <div class="chart-block">
+            <h4>Cumulative Volume Delta (CVD) - Lực mua/bán chủ động tích lũy (Tick Rule, toàn thị trường)</h4>
+            <div id="symbol-chart-cvd" class="svg-chart-container"></div>
+          </div>
+        </div>
+        <div class="symbol-funds" id="modal-symbol-funds"></div>
+      </div>
+    </div>
+  </section>
+</body>
+</html>

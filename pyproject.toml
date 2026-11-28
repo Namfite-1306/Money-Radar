@@ -1,0 +1,20 @@
+[project]
+name = "foreign-flow-radar"
+version = "0.2.0"
+description = "Radar phát hiện và kiểm chứng dòng tiền khối ngoại trên HOSE, HNX, UPCoM"
+# Chạy được trên 3.8; nên dùng Python 3.11 trở lên (3.8 đã hết hỗ trợ bảo mật).
+requires-python = ">=3.8"
+dependencies = ["websockets==13.1"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py38"
+extend-exclude = [".venv", "data"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP"]
+ignore = [
+    "E501",   # Chuỗi tiếng Việt dài
+    "E701", "E702", "E731",
+    "UP",     # Giữ cú pháp tương thích 3.8
+]

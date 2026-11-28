@@ -1,0 +1,391 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-10T14:02:37.468Z",
+  "title": "Design System: Foreign Flow Radar",
+  "extensions": {
+    "colorMeta": {
+      "canvas": {
+        "role": "neutral",
+        "displayName": "Nền xanh đen",
+        "tonalRamp": [
+          "#020407",
+          "#05080e",
+          "#080d16",
+          "#0b1220",
+          "#464b56",
+          "#83868d",
+          "#b3b6ba",
+          "#dadbde"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Bề mặt bảng",
+        "tonalRamp": [
+          "#04060a",
+          "#070c14",
+          "#0b131f",
+          "#101b2c",
+          "#49525f",
+          "#858b93",
+          "#b5b8be",
+          "#dbdddf"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Chữ sáng",
+        "tonalRamp": [
+          "#343637",
+          "#6b6e71",
+          "#a6abb0",
+          "#edf4fc",
+          "#f1f7fd",
+          "#f6f9fd",
+          "#f9fcfe",
+          "#fcfdff"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Mực phụ",
+        "tonalRamp": [
+          "#24282c",
+          "#49515a",
+          "#717e8d",
+          "#a2b4c9",
+          "#b8c6d6",
+          "#d0d9e3",
+          "#e2e8ee",
+          "#f1f4f7"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Đường kẻ",
+        "tonalRamp": [
+          "#090c11",
+          "#121923",
+          "#1c2736",
+          "#28384d",
+          "#5c6878",
+          "#919aa4",
+          "#bcc1c8",
+          "#dfe1e4"
+        ]
+      },
+      "masthead": {
+        "role": "primary",
+        "displayName": "Thanh trạng thái",
+        "tonalRamp": [
+          "#030509",
+          "#060a12",
+          "#09101b",
+          "#0d1727",
+          "#474f5b",
+          "#848991",
+          "#b4b7bc",
+          "#dbdcdf"
+        ]
+      },
+      "masthead-ink": {
+        "role": "neutral",
+        "displayName": "Chữ thanh trạng thái",
+        "tonalRamp": [
+          "#343637",
+          "#6b6e71",
+          "#a6abb0",
+          "#edf4fc",
+          "#f1f7fd",
+          "#f6f9fd",
+          "#f9fcfe",
+          "#fcfdff"
+        ]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Xanh điều khiển",
+        "tonalRamp": [
+          "#24292e",
+          "#49535e",
+          "#728292",
+          "#a3b9d1",
+          "#b9cadc",
+          "#d0dbe8",
+          "#e2e9f1",
+          "#f1f4f8"
+        ]
+      },
+      "accent-hover": {
+        "role": "primary",
+        "displayName": "Xanh điều khiển đậm",
+        "tonalRamp": [
+          "#2b2f33",
+          "#596067",
+          "#8a95a1",
+          "#c5d5e6",
+          "#d3dfec",
+          "#e1eaf2",
+          "#edf2f7",
+          "#f6f9fb"
+        ]
+      },
+      "control-ink": {
+        "role": "neutral",
+        "displayName": "Chữ nút",
+        "tonalRamp": [
+          "#020407",
+          "#05080e",
+          "#080d16",
+          "#0b1220",
+          "#464b56",
+          "#83868d",
+          "#b3b6ba",
+          "#dadbde"
+        ]
+      },
+      "buy": {
+        "role": "secondary",
+        "displayName": "Xanh ngọc mua ròng",
+        "tonalRamp": [
+          "#232c28",
+          "#485a51",
+          "#718c7f",
+          "#a1c8b5",
+          "#b8d5c7",
+          "#cfe3d9",
+          "#e2eee8",
+          "#f1f7f4"
+        ]
+      },
+      "sell": {
+        "role": "tertiary",
+        "displayName": "Cam bán ròng",
+        "tonalRamp": [
+          "#322721",
+          "#675143",
+          "#a07d68",
+          "#e4b394",
+          "#eac5ae",
+          "#f1d8c8",
+          "#f7e7de",
+          "#fbf4ef"
+        ]
+      },
+      "heat-buy": {
+        "role": "secondary",
+        "displayName": "Cực mua ròng",
+        "tonalRamp": [
+          "#121f1b",
+          "#254037",
+          "#396356",
+          "#528e7b",
+          "#7ca99b",
+          "#a7c5bc",
+          "#c9dcd6",
+          "#e5eeeb"
+        ]
+      },
+      "heat-sell": {
+        "role": "tertiary",
+        "displayName": "Cực bán ròng",
+        "tonalRamp": [
+          "#261b14",
+          "#4d3628",
+          "#78553e",
+          "#ac7959",
+          "#c09981",
+          "#d5bbaa",
+          "#e5d5cc",
+          "#f3ebe6"
+        ]
+      },
+      "heat-neutral": {
+        "role": "neutral",
+        "displayName": "Tỷ trọng bằng 0",
+        "tonalRamp": [
+          "#080b10",
+          "#101620",
+          "#182332",
+          "#233248",
+          "#586374",
+          "#8f96a2",
+          "#bbbfc6",
+          "#dee0e4"
+        ]
+      },
+      "missing": {
+        "role": "neutral",
+        "displayName": "Thiếu dữ liệu",
+        "tonalRamp": [
+          "#04070b",
+          "#090e17",
+          "#0e1624",
+          "#142034",
+          "#4c5665",
+          "#878d97",
+          "#b6bac0",
+          "#dcdee1"
+        ]
+      },
+      "detail": {
+        "role": "neutral",
+        "displayName": "Nền chi tiết",
+        "tonalRamp": [
+          "#04080c",
+          "#091019",
+          "#0e1827",
+          "#142338",
+          "#4c5868",
+          "#878f9a",
+          "#b6bbc1",
+          "#dcdee1"
+        ]
+      },
+      "inset": {
+        "role": "neutral",
+        "displayName": "inset",
+        "tonalRamp": [
+          "#030509",
+          "#060a12",
+          "#09101b",
+          "#0d1727",
+          "#474f5b",
+          "#848991",
+          "#b4b7bc",
+          "#dbdcdf"
+        ]
+      },
+      "rule-strong": {
+        "role": "neutral",
+        "displayName": "rule-strong",
+        "tonalRamp": [
+          "#0f131a",
+          "#1e2734",
+          "#2f3d51",
+          "#435774",
+          "#707f95",
+          "#9fa9b8",
+          "#c5cbd4",
+          "#e3e6ea"
+        ]
+      },
+      "selected": {
+        "role": "neutral",
+        "displayName": "selected",
+        "tonalRamp": [
+          "#060b11",
+          "#0d1722",
+          "#142435",
+          "#1c334c",
+          "#526477",
+          "#8b97a4",
+          "#b9c0c8",
+          "#dde0e4"
+        ]
+      },
+      "warning": {
+        "role": "neutral",
+        "displayName": "warning",
+        "tonalRamp": [
+          "#352c1f",
+          "#6c5b3f",
+          "#a98d62",
+          "#f1ca8c",
+          "#f4d7a8",
+          "#f8e4c4",
+          "#fbefdb",
+          "#fdf7ee"
+        ]
+      },
+      "error": {
+        "role": "neutral",
+        "displayName": "error",
+        "tonalRamp": [
+          "#382322",
+          "#734745",
+          "#b26e6c",
+          "#ff9d9a",
+          "#ffb5b2",
+          "#ffcdcb",
+          "#ffe1e0",
+          "#fff0f0"
+        ]
+      }
+    },
+    "breakpoints": [
+      {
+        "name": "stack-analysis",
+        "value": "1000px"
+      },
+      {
+        "name": "compact-controls",
+        "value": "620px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Thanh đầu trang",
+      "kind": "nav",
+      "refersTo": "masthead",
+      "description": "Tên công cụ và trạng thái nguồn dữ liệu.",
+      "html": "<header class=\"ds-masthead\"><a class=\"ds-brand\" href=\"/\"><svg viewBox=\"0 0 32 32\" width=\"30\" height=\"30\" fill=\"none\" aria-hidden=\"true\"><circle cx=\"16\" cy=\"16\" r=\"13\"/><circle cx=\"16\" cy=\"16\" r=\"8\"/><path d=\"M16 16l9-9\"/><circle cx=\"16\" cy=\"16\" r=\"1.5\" fill=\"currentColor\"/></svg>Ra-đa dòng tiền</a><span class=\"ds-feed\">Dữ liệu mô phỏng</span></header>",
+      "css": ".ds-masthead{display:flex;align-items:center;justify-content:space-between;min-height:61px;gap:14px;padding-inline:14px;background:#0d1727;color:#edf4fc;font-family:'Segoe UI',system-ui,sans-serif;font-size:15px}.ds-brand{display:flex;align-items:center;gap:10px;font-weight:650;color:inherit;text-decoration:none}.ds-brand:focus-visible{outline:2px solid var(--accent,#a3b9d1);outline-offset:3px}.ds-brand svg{stroke:#a3b9d1;stroke-width:1.35}.ds-feed{display:inline-flex;align-items:center;gap:8px;color:#a3b9d1;font-size:.83rem;text-align:right}.ds-feed::before{content:\"\";width:7px;height:7px;border-radius:50%;background:#a3b9d1;flex:none}"
+    },
+    {
+      "name": "Bộ lọc nguồn dữ liệu",
+      "kind": "input",
+      "refersTo": "filter-select",
+      "description": "Danh sách chọn gốc với nhãn ở phía trên.",
+      "html": "<label class=\"ds-filter\">Nguồn dữ liệu<select><option>Dữ liệu mô phỏng</option><option>Bản ghi NEO API</option></select></label>",
+      "css": ".ds-filter{display:grid;gap:5px;width:max-content;max-width:100%;color:var(--ink,#edf4fc);font-family:'Segoe UI',system-ui,sans-serif;font-size:.8rem;font-weight:650}.ds-filter select{min-height:39px;padding:6px 11px;border:1px solid;border-radius:7px;font-family:'Segoe UI',system-ui,sans-serif;font-size:.9rem;background:var(--surface,#101b2c);color:inherit;border-color:#435774;min-width:125px}.ds-filter select:focus-visible{outline:2px solid var(--accent,#a3b9d1);outline-offset:3px}.ds-filter select:disabled{opacity:.55}"
+    },
+    {
+      "name": "Nút phát lại",
+      "kind": "button",
+      "refersTo": "replay-button",
+      "description": "Thao tác chính trên thanh bộ lọc.",
+      "html": "<button class=\"ds-replay\" type=\"button\">Phát lại phiên</button>",
+      "css": ".ds-replay{min-height:39px;padding:6px 11px;border:1px solid;border-radius:7px;font-family:'Segoe UI',system-ui,sans-serif;font-size:.9rem;background:var(--accent,#a3b9d1);border-color:var(--accent,#a3b9d1);color:#0b1220;font-weight:650;cursor:pointer}.ds-replay:hover:not(:disabled){background:#c5d5e6}.ds-replay:focus-visible{outline:2px solid var(--accent,#a3b9d1);outline-offset:3px}.ds-replay:disabled{opacity:.55;cursor:default}"
+    },
+    {
+      "name": "Chỉ số phiên",
+      "kind": "card",
+      "refersTo": "metric-panel",
+      "description": "Tên chỉ số, giá trị và mẫu số hoặc đơn vị.",
+      "html": "<dl class=\"ds-metric\"><dt>Mua bán ròng</dt><dd>+12,4 tỷ ₫</dd><small>Tổng các mã trong cửa sổ</small></dl>",
+      "css": ".ds-metric{background:var(--surface,#101b2c);border:1px solid var(--rule,#28384d);border-radius:12px;color:var(--ink,#edf4fc);font-family:'Segoe UI',system-ui,sans-serif;margin:0;padding:12px 16px}.ds-metric dt{font-size:.84rem;font-weight:650}.ds-metric dd{margin:3px 0;font-size:1.65rem;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums}.ds-metric small{color:var(--muted,#a2b4c9);font-size:.75rem}"
+    },
+    {
+      "name": "Ô bản đồ dòng tiền",
+      "kind": "custom",
+      "refersTo": "heat-cell",
+      "description": "Các sắc độ biểu thị tỷ trọng, viền đậm biểu thị ô đã chọn.",
+      "html": "<div class=\"ds-heat\"><button class=\"ds-cell ds-cell-sell\" aria-label=\"FPT · 09:30 · −20%\" aria-pressed=\"false\"></button><button class=\"ds-cell ds-cell-buy\" aria-label=\"FPT · 09:45 · +26%\" aria-pressed=\"true\"></button><span class=\"ds-missing\" aria-label=\"Chưa có dữ liệu\">–</span></div>",
+      "css": ".ds-heat{display:flex;align-items:center;gap:6px;font-family:'Segoe UI',system-ui,sans-serif;background:var(--surface,#101b2c);padding:3px}.ds-cell{min-width:28px;min-height:21px;border:1px solid transparent;border-radius:3px;cursor:pointer}.ds-cell-sell{background:#ac7959}.ds-cell-buy{background:#528e7b}.ds-cell:hover,.ds-cell[aria-pressed=true]{border-color:#edf4fc}.ds-cell:focus-visible{outline:2px solid var(--accent,#a3b9d1);outline-offset:3px}.ds-cell[aria-pressed=true]{outline:1px solid #edf4fc}.ds-missing{min-width:28px;text-align:center;color:#a2b4c9;background:#142034;border-radius:3px}"
+    },
+    {
+      "name": "Chi tiết ô đang chọn",
+      "kind": "custom",
+      "refersTo": "detail",
+      "description": "Dải thông tin đọc cùng bảng xếp hạng.",
+      "html": "<p class=\"ds-detail\">FPT · 09:45 · +26,0%</p>",
+      "css": ".ds-detail{margin:10px 15px 13px;background:#142338;color:var(--ink,#edf4fc);padding:10px 11px;border-radius:7px;font-family:'Segoe UI',system-ui,sans-serif;font-size:.8rem;line-height:1.48}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Bảng điều khiển phân tích dòng tiền",
+    "overview": "Nền xanh đen, chữ sáng và lưới mảnh phân lớp các vùng phân tích. Màu phân kỳ dành cho hướng dòng tiền. Các mốc thời gian, đơn vị và nguồn dữ liệu nằm sát số liệu cần đọc.",
+    "keyCharacteristics": [
+      "Chữ đậm và khoảng cách tạo thứ bậc giữa tiêu đề, chỉ số và bảng.",
+      "Bản đồ nhiệt dùng xanh ngọc cho mua ròng và cam cho bán ròng, với mốc 0% và màu bão hòa tại ±20%.",
+      "Bộ lọc và trạng thái nguồn dữ liệu giữ nguyên ngôn ngữ tiếng Việt."
+    ],
+    "dos": [
+      "Giữ mã chứng khoán, thời gian, đơn vị và dấu của số liệu dễ đọc khi cuộn bảng.",
+      "Giữ ô thiếu dữ liệu có dấu gạch riêng và để các ô có dữ liệu mang nhãn đọc được.",
+      "Dùng cùng chiều màu mua và bán trong bản đồ, chú giải và số liệu."
+    ]
+  }
+}

@@ -1,0 +1,59 @@
+"""Every detection threshold in one place.
+
+Changing any value that alters which windows become events, or the evidence stored with
+them, must bump ``VERSION``: event IDs include it, so old and new definitions never mix.
+"""
+VERSION = "foreign-flow-2"
+
+# --- Statistical rule (per symbol, same slot, preceding sessions only) -------------------
+RULE_LOW_Q = .05
+RULE_HIGH_Q = .95
+HISTORY_SESSIONS = 60
+MIN_HISTORY = 20
+MIN_SPREAD = .01          # smallest P5-P95 width used to scale severity
+
+# --- Economic floor: a statistical outlier on a tiny window is noise ---------------------
+# P5-P95 flags ~10% of windows by construction. Without a floor, ALL (~1,500 symbols x
+# ~20 slots) produces thousands of events a day, mostly illiquid symbols.
+MIN_WINDOW_VALUE = 1_000_000_000   # matched value in the 15 minute window (VND)
+MIN_EVENT_NET = 100_000_000        # |foreign net| (VND)
+MAX_SIGNAL_EVENTS = 150            # cap for rule/AI events per session; strong events are never capped
+
+# --- Strong signal -----------------------------------------------------------------------
+STRONG_RATIO = .20
+STRONG_NET = 1_000_000_000
+
+# --- Isolation Forest (screening score, not a probability) --------------------------------
+AI_CUTOFF = .65
+AI_TREES = 64
+AI_SAMPLE = 128
+AI_MIN_SESSIONS = 10
+AI_MIN_ROWS = 150
+AI_SEED = 185
+AI_SYMBOL_ZSCORE = True   # standardise features per symbol before the forest sees them
+AI_MIN_SYMBOL_ROWS = 20   # symbols with less history fall back to pooled standardisation
+
+# --- Price reaction / divergence ---------------------------------------------------------
+FLAT_MOVE = .002          # |price move| below this is "sideways"
+DIVERGENCE_RATIO = .15
+DIVERGENCE_MOVE = .002
+DIVERGENCE_WHALE_RATIO = .35
+
+# --- Order flow (market-wide tick rule, not foreign investors' own orders) ----------------
+WHALE_TICK_VALUE = 500_000_000
+
+# --- Room ---------------------------------------------------------------------------------
+ROOM_CRITICAL = 500_000
+ROOM_LOW = 2_000_000
+
+# --- Noise labels -------------------------------------------------------------------------
+LARGE_DEAL = 10_000_000_000
+LARGE_SHARE = .20
+
+# --- Telegram watchlist alerts --------------------------------------------------------------
+MONITOR_COOLDOWN = 900    # seconds before the same symbol can alert again
+
+# --- Retention (days). Windows only need minutes of samples; raw ticks are for replay/audit. ---
+KEEP_MARKET_SAMPLES_DAYS = 3
+KEEP_STREAM_DAYS = 14     # trade/room/quote frames
+KEEP_PUT_DAYS = 120       # negotiated-deal frames feed the large-deal label

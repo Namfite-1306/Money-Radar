@@ -1,0 +1,9 @@
+.env
+.venv/
+__pycache__/
+.ruff_cache/
+*.pyc
+# Dữ liệu cục bộ (SQLite, log, ảnh QA, nhãn xuất ra) không đưa vào git,
+# trừ bản mở rộng ngữ cảnh thị trường do người vận hành nhập có nguồn.
+data/*
+!data/market-context.json
