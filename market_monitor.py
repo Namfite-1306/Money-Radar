@@ -1,7 +1,7 @@
 """Market-wide tick-pressure monitoring. No investor identity or causal claim is inferred."""
 from collections import defaultdict
 from bisect import bisect_right
-from datetime import datetime, timedelta, time
+from datetime import datetime, timedelta
 from math import isfinite
 from statistics import median
 import json
@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS monitor_preferences (
 );
 CREATE TABLE IF NOT EXISTS market_notifications (
  day TEXT NOT NULL, board TEXT NOT NULL, symbol TEXT NOT NULL, slot TEXT NOT NULL,
- version TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(day,board,symbol,slot,version)
+ version TEXT NOT NULL, at TEXT NOT NULL, direction INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY(day,board,symbol,slot,version)
 );
 CREATE TABLE IF NOT EXISTS ssi_context (
  symbol TEXT NOT NULL, tool TEXT NOT NULL, fetched_at TEXT NOT NULL, payload TEXT NOT NULL,
@@ -138,8 +139,9 @@ def windows(samples, as_of=None):
 
 def stored_windows(db, now=None, day=None, symbol=None):
     """Windows for the latest 20 minutes of ``day``; ``symbol`` limits the work to one instrument."""
+    ceiling = now.isoformat() if now else "9999"
     latest = db.execute("SELECT MAX(cutoff) FROM market_samples WHERE (? IS NULL OR substr(cutoff,1,10)=?)"
-                        " AND (? IS NULL OR symbol=?)", (day, day, symbol, symbol)).fetchone()[0]
+                        " AND (? IS NULL OR symbol=?) AND cutoff<=?", (day, day, symbol, symbol, ceiling)).fetchone()[0]
     if not latest:
         return []
     # Live monitor only needs the last 20 minutes. Full raw observations remain in SQLite.
@@ -172,7 +174,12 @@ def view(db, rows, day, source):
     for r in session:
         if (r["board"],r["symbol"]) not in latest or latest[r["board"],r["symbol"]]["slot"]<r["slot"]:
             latest[r["board"],r["symbol"]]=r
-    alerts=sorted([dict(r,watched=r["symbol"] in prefs["symbols"]) for r in session if urgent(r,prefs)],
+    latest_alerts={}
+    for r in session:
+        key=r["board"],r["symbol"]
+        if urgent(r,prefs) and (key not in latest_alerts or latest_alerts[key]["slot"]<r["slot"]):
+            latest_alerts[key]=r
+    alerts=sorted([dict(r,watched=r["symbol"] in prefs["symbols"]) for r in latest_alerts.values()],
         key=lambda r:(-int(r["watched"]),-abs(r["pressure"])))[:100]
     catalog=[dict(r) for r in db.execute("SELECT board,symbol,name FROM securities WHERE stock_type='Stock' ORDER BY symbol")]
     return dict(version=VERSION, source=source,day=day,stocks=list(latest.values()),alerts=alerts,
@@ -188,7 +195,12 @@ def stock_report(db, symbol, monitor, explain=False):
     context=[dict(r) for r in db.execute("SELECT tool,fetched_at,payload FROM ssi_context WHERE symbol=?",(symbol,))]
     # Context remains source evidence. No causal or financial inference is made from an unverified schema.
     for item in context:item["payload"]=json.loads(item["payload"])
-    fundamentals=financial_observations(context)
+    # A later fetch is not proof financial data was available during a historical session.
+    selected_day=monitor.get("day")
+    historical=selected_day and selected_day<datetime.now(VN).date().isoformat()
+    financial_context=[item for item in context if not historical or item["fetched_at"][:10]<=selected_day]
+    fundamentals=financial_observations(financial_context)
+    late_financial=any(item["tool"].startswith("fundamental_") and item not in financial_context for item in context)
     report=dict(symbol=symbol,source=monitor["source"],day=monitor.get("day"),current=current,
         daily={"day":daily["day"],"close":raw.get("close"),"matched_value":raw.get("totalMatchValue")} if daily else None,
         indicator_changes=[
@@ -199,7 +211,8 @@ def stock_report(db, symbol, monitor, explain=False):
             "candidates":(["Tin/công bố doanh nghiệp", "Lãi suất/chính sách", "Kết quả kinh doanh và dòng tiền doanh nghiệp", "Biến động ngành/thị trường"] if explain else []),
             "note":"Các nhóm trên là mục cần kiểm tra, không phải nguyên nhân đã xác nhận. Tin xuất hiện đồng thời chưa đủ chứng minh quan hệ nhân quả."},
         context=context if explain else [],fundamentals=fundamentals,
-        assessment=fundamentals["assessment"])
+        assessment=fundamentals["assessment"],
+        context_note="Có BCTC lấy sau phiên đang xem; không dùng làm nhận định tại thời điểm lịch sử." if late_financial else "")
     report["news"]=news_observations(context,current.get("observed") if current else None) if explain else []
     related=[item for item in report["news"] if item["timing"]=="before_event"]
     if related:
@@ -255,7 +268,12 @@ def financial_observations(context):
         for item in observations:
             for key,value in item["values"].items():by_period[item["year"],item["period"]][key].add(value)
         # A risk observation needs both figures from the very same reporting period.
+        def period_end(period):
+            return (int(period[0]) if period[0].isdigit() else -1,
+                    {"1":3,"2":6,"3":9,"4":12,"5":12,"6":6,"9":9,"12":12}.get(period[1],-1))
+        latest_end=max(map(period_end,by_period),default=None)
         for period,candidates in by_period.items():
+            if period_end(period)!=latest_end:continue
             values={key:next(iter(value)) for key,value in candidates.items() if len(value)==1}
             profit=values.get("Lợi nhuận sau thuế",values.get("Lợi nhuận ròng"));cash=values.get("Dòng tiền kinh doanh")
             if profit is not None and cash is not None and profit>0 and cash<0:
@@ -287,7 +305,7 @@ def news_observations(context, event_at):
             title=fields.get("title",fields.get("newstitle"));published=fields.get("publisheddate",fields.get("publishdate"))
             if not isinstance(title,str) or not title.strip() or title in seen:continue
             seen.add(title);timing="unknown";stamp=None
-            if isinstance(published,str):
+            if isinstance(published,str) and re.search(r"[T ]\d{2}:\d{2}",published):
                 try:
                     at=datetime.fromisoformat(published.replace("Z","+00:00"))
                     if at.tzinfo is None:at=at.replace(tzinfo=VN)
@@ -299,7 +317,9 @@ def news_observations(context, event_at):
                 except (ValueError,TypeError):pass
             link=fields.get("url",fields.get("sourceurl"));valid=False
             if isinstance(link,str):
-                u=urlsplit(link);valid=u.scheme=="https" and bool(u.hostname) and not u.username and not u.password
+                try:
+                    u=urlsplit(link);valid=u.scheme=="https" and bool(u.hostname) and not u.username and not u.password
+                except ValueError:valid=False
             items.append({"title":title[:500],"published_at":stamp,"timing":timing,"source":"SSI MCP",
                 "url":link if valid else None,"fetched_at":item["fetched_at"]})
     return items[:20]

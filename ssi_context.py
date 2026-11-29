@@ -34,16 +34,33 @@ class Client:
         request=Request(URL,data=json.dumps(body).encode(),headers=headers)
         with build_opener(NoRedirect()).open(request,timeout=20) as response:
             self.session=response.headers.get("Mcp-Session-Id",self.session)
+            if notification:return None
+            if response.headers.get("Content-Type","").startswith("text/event-stream"):
+                size=0;lines=[]
+                while True:
+                    raw=response.readline(2_000_001-size)
+                    size+=len(raw)
+                    if size>2_000_000:raise ValueError("SSI MCP response too large")
+                    line=raw.decode("utf-8").rstrip("\r\n")
+                    if not line:
+                        if lines:
+                            event=json.loads("\n".join(lines));lines=[]
+                            messages=event if isinstance(event,list) else [event]
+                            for message in messages:
+                                if isinstance(message,dict) and message.get("id")==self.counter:
+                                    return self.result(message)
+                        if not raw:break
+                    elif line.startswith("data:"):lines.append(line[5:].lstrip(" "))
+                raise ValueError("SSI MCP stream ended without a matching response")
             raw=response.read(2_000_001)
             if len(raw)>2_000_000:raise ValueError("SSI MCP response too large")
-            if notification:return None
-            text=raw.decode("utf-8")
-            if response.headers.get("Content-Type","").startswith("text/event-stream"):
-                messages=[json.loads(line[5:].strip()) for line in text.splitlines() if line.startswith("data:")]
-                result=next((m for m in messages if m.get("id")==self.counter),{})
-            else:result=json.loads(text)
-            if result.get("error") or "result" not in result:raise ValueError("SSI MCP rejected operation")
-            return result["result"]
+            result=json.loads(raw.decode("utf-8"))
+            return self.result(result)
+
+    def result(self, message):
+        if not isinstance(message,dict) or message.get("id")!=self.counter or message.get("error") or "result" not in message:
+            raise ValueError("SSI MCP rejected operation or mismatched response")
+        return message["result"]
 
     def initialize(self):
         result=self.rpc("initialize",{"protocolVersion":"2025-03-26","capabilities":{},
@@ -60,17 +77,25 @@ def fetch_context(db, symbol):
     client=Client(token)
     try:
         client.initialize()
-        available={t["name"] for t in client.rpc("tools/list").get("tools",[])}
-        results=[]
+        listing=client.rpc("tools/list")
+        if not isinstance(listing,dict) or not isinstance(listing.get("tools"),list):
+            raise ValueError("SSI MCP returned an invalid tool list")
+        available={t["name"] for t in listing["tools"] if isinstance(t,dict) and isinstance(t.get("name"),str)}
+        results=[];pending=[]
         for tool,arguments in TOOLS.items():
             if tool not in available:
                 results.append({"tool":tool,"status":"unavailable"});continue
-            response=client.rpc("tools/call",{"name":tool,"arguments":arguments(symbol)})
+            try:
+                response=client.rpc("tools/call",{"name":tool,"arguments":arguments(symbol)})
+                if not isinstance(response,dict):raise ValueError("SSI MCP returned an invalid tool result")
+            except (OSError,ValueError,TypeError,KeyError):
+                results.append({"tool":tool,"status":"source_error"});continue
             if response.get("isError"):
                 results.append({"tool":tool,"status":"source_error"});continue
-            db.execute("INSERT OR REPLACE INTO ssi_context VALUES (?,?,?,?)",
-                (symbol,tool,datetime.now(VN).isoformat(),json.dumps(response,ensure_ascii=False,allow_nan=False)))
+            pending.append((symbol,tool,datetime.now(VN).isoformat(),json.dumps(response,ensure_ascii=False,allow_nan=False)))
             results.append({"tool":tool,"status":"fetched"})
+        # No SQLite write transaction may span an external request: the collector needs this DB.
+        if pending:db.executemany("INSERT OR REPLACE INTO ssi_context VALUES (?,?,?,?)",pending)
         fetched=any(item["status"]=="fetched" for item in results)
         return {"status":"updated" if fetched else "source_error","results":results,"docs":DOCS,
                 "message":"Đã lấy bằng chứng SSI; xem từng nguồn và kỳ trước khi kết luận." if fetched else "SSI MCP chưa trả dữ liệu đọc được cho mã này. Không suy diễn thành không có tin."}

@@ -12,7 +12,7 @@ import re
 import sqlite3
 from uuid import uuid4
 
-from config import WHALE_TICK_VALUE
+from config import WHALE_TICK_VALUE, dynamic_whale_threshold
 from market_store import catalog_stocks, payload
 from radar import BLOCKS, CLOSE, EOD_CUTOFF, MAX_AGE, VN, Snapshot, amount, database, save_batch, session_times
 from ssi import authenticate, credentials
@@ -42,14 +42,21 @@ class Ticker:
     sell: int = None
     room: int = None
     segment: int = 0
+    trade_segment: int = 0
     last_price: int = None
     tick_side: int = 0
     whale_val: int = 0
+    whale_threshold: int = WHALE_TICK_VALUE
     buy_active: int = 0
     sell_active: int = 0
     buy_active_value: int = 0
     sell_active_value: int = 0
     obi: float = None
+    tw_obi: float = None
+    micro_price: float = None
+    _obi_weighted_sum: float = 0.0
+    _obi_duration: float = 0.0
+    _last_quote_at: datetime = None
 
     def update(self, kind, at, raw):
         if kind == "trade":
@@ -60,6 +67,7 @@ class Ticker:
                 return False
             if self.volume is not None and volume - self.volume != qty:
                 self.segment += 1
+                self.trade_segment += 1
                 self.value = 0
                 self.whale_val = 0
                 self.buy_active = 0
@@ -70,7 +78,8 @@ class Ticker:
             if self.volume is not None:
                 tick_val = price * qty
                 self.value += tick_val
-                if tick_val >= WHALE_TICK_VALUE:
+                thresh = self.whale_threshold or WHALE_TICK_VALUE
+                if tick_val >= thresh:
                     self.whale_val += tick_val
                 if self.last_price is not None:
                     if price != self.last_price:
@@ -100,7 +109,25 @@ class Ticker:
                 a_vol = sum(amount(raw[k]) for k in ("v1", "v2", "v3") if raw.get(k))
                 tot = b_vol + a_vol
                 if tot > 0:
-                    self.obi = round((b_vol - a_vol) / tot, 3)
+                    current_obi = (b_vol - a_vol) / tot
+                    self.obi = round(current_obi, 3)
+                    if self._last_quote_at is not None:
+                        dt = max(0.1, min(60.0, (at - self._last_quote_at).total_seconds()))
+                        self._obi_weighted_sum += current_obi * dt
+                        self._obi_duration += dt
+                        self.tw_obi = round(self._obi_weighted_sum / self._obi_duration, 3)
+                    else:
+                        self.tw_obi = self.obi
+                    self._last_quote_at = at
+
+                p_bid = raw.get("p1") or raw.get("bp1")
+                p_ask = raw.get("v1_p") or raw.get("ap1") or raw.get("sp1")
+                q_bid = raw.get("q1")
+                q_ask = raw.get("v1")
+                if p_bid and p_ask and q_bid and q_ask:
+                    pb = amount(p_bid); pa = amount(p_ask); qb = amount(q_bid); qa = amount(q_ask)
+                    if (qb + qa) > 0:
+                        self.micro_price = round((pb * qa + pa * qb) / (qb + qa), 2)
             except (KeyError, TypeError, ValueError, InvalidOperation):
                 pass
             return False
@@ -108,8 +135,9 @@ class Ticker:
 
 
 class Feed:
-    def __init__(self, symbols):
+    def __init__(self, symbols, whale_thresholds=None):
         self.symbols = symbols
+        self.whale_thresholds = whale_thresholds or {}
         self.tickers = {}
         self.connection = uuid4().hex
         self.pending = {}
@@ -135,7 +163,8 @@ class Feed:
                 return True
             state = self.tickers.get(symbol)
             if state is None or state.day != today:
-                state = self.tickers[symbol] = Ticker(today)
+                thresh = self.whale_thresholds.get(symbol, WHALE_TICK_VALUE)
+                state = self.tickers[symbol] = Ticker(today, whale_threshold=thresh)
             previous_volume = state.volume
             foreign_ready = state.update(kind, at, raw)
             if kind == "trade" and state.volume != previous_volume and state.trade_at == at:
@@ -143,7 +172,7 @@ class Feed:
                 if cutoff<at:cutoff+=timedelta(minutes=1)
                 if any(opening<=cutoff.time()<=closing for opening,closing in BLOCKS[board]):
                     self.market_pending[cutoff, board, symbol] = (
-                        cutoff.isoformat(), board, symbol, at.isoformat(), f"{self.connection}:{state.segment}",
+                        cutoff.isoformat(), board, symbol, at.isoformat(), f"{self.connection}:{state.trade_segment}",
                         state.price, state.value, state.buy_active_value, state.sell_active_value, state.whale_val)
             if not foreign_ready:
                 return True
@@ -156,7 +185,9 @@ class Feed:
         sample = Snapshot(symbol, stamp, state.buy, state.sell, state.value, state.price,
                           state.room, board, f"{self.connection}:{state.segment}", state.room_at,
                           whale_val=state.whale_val, buy_active=state.buy_active,
-                          sell_active=state.sell_active, obi=state.obi)
+                          sell_active=state.sell_active, obi=state.obi,
+                          tw_obi=state.tw_obi if state.tw_obi is not None else (state.obi or 0.0),
+                          micro_price=state.micro_price if state.micro_price is not None else state.price)
         targets = cutoffs(today, board)
         index = bisect_left(targets, stamp)
         if index < len(targets) and targets[index] - stamp <= MAX_AGE:
@@ -260,6 +291,17 @@ def load_universe(token, day):
     return {symbol: board for board, symbol in stocks}
 
 
+def load_whale_thresholds():
+    thresholds = {}
+    with database() as connection:
+        cols = {r["name"] for r in connection.execute("PRAGMA table_info(daily_summaries)").fetchall()}
+        if "matched_value" in cols:
+            for r in connection.execute("SELECT symbol, matched_value FROM daily_summaries WHERE day = (SELECT MAX(day) FROM daily_summaries)"):
+                if r["matched_value"]:
+                    thresholds[r["symbol"]] = dynamic_whale_threshold(r["matched_value"])
+    return thresholds
+
+
 async def collect(connect, keys, watchlist):
     delay = 2
     catalog_day = None
@@ -279,9 +321,10 @@ async def collect(connect, keys, watchlist):
                     raise SystemExit("Mã ngoài danh mục cổ phiếu SSI: " + ", ".join(sorted(missing)))
                 symbols = {symbol: catalog[symbol] for symbol in watchlist} if watchlist else catalog
                 catalog_day = day
+            whale_thresholds = await loop.run_in_executor(None, load_whale_thresholds)
             async with connect(MARKET_URL, additional_headers={"Authorization": "Bearer " + token},
                                open_timeout=12, max_size=2**20) as socket:
-                await stream(socket, Feed(symbols), subscription(symbols, watchlist))
+                await stream(socket, Feed(symbols, whale_thresholds=whale_thresholds), subscription(symbols, watchlist))
         except PermissionError as error:
             with database() as connection:
                 feed_state(connection, "auth_error")

@@ -1,6 +1,5 @@
 """Cumulative evaluation, market adjustment and label export."""
 import csv
-import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest

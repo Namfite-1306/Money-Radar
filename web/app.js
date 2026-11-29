@@ -16,6 +16,7 @@ let previewEnabled = false;
 const heatPageSize = 40;
 let heatPage = 0;
 let liveScope = "ALL";
+let heatMode = "foreign";
 let currentView = "monitor";
 const views = {
   monitor: ["Theo dõi dòng tiền cổ phiếu", "Áp lực giao dịch toàn thị trường, danh mục cảnh báo và báo cáo doanh nghiệp từ SSI."],
@@ -386,10 +387,30 @@ function heatmap(reveal) {
       }
       const button = element("button", undefined, "cell");
       button.type = "button";
-      button.dataset.direction = row.ratio < 0 ? "sell" : "buy";
-      button.style.setProperty("--intensity", Math.min(1, Math.abs(row.ratio) / heatLimit) * 100 + "%");
-      let title = symbol + " · " + slot + " · " + percent.format(row.ratio);
-      if (row.divergence === "BULLISH_ABSORPTION") {
+      let dir = "buy";
+      let intensity = 0;
+      let title = "";
+      if (heatMode === "cvd") {
+        const delta = row.delta || 0;
+        dir = delta < 0 ? "sell" : "buy";
+        const shares = (row.value && row.price) ? Math.max(1, row.value / row.price) : 1e5;
+        const deltaRatio = Math.abs(delta) / shares;
+        intensity = Math.min(1, deltaRatio / 0.15) * 100;
+        title = symbol + " · " + slot + " · CVD Δ: " + (delta > 0 ? "+" : "") + count.format(delta) + " CP (" + percent.format(deltaRatio) + ")";
+      } else {
+        dir = row.ratio < 0 ? "sell" : "buy";
+        intensity = Math.min(1, Math.abs(row.ratio) / heatLimit) * 100;
+        title = symbol + " · " + slot + " · " + percent.format(row.ratio);
+      }
+      button.dataset.direction = dir;
+      button.style.setProperty("--intensity", intensity + "%");
+
+      const isConfluence = row.confluence === "TRIPLE_CONFLUENCE" ||
+        (row.net >= 500e6 && row.ratio >= 0.15 && (row.whale_ratio || 0) >= 0.35 && (row.delta || 0) > 0 && (row.obi || 0) >= 0.10);
+      if (isConfluence) {
+        button.classList.add("has-confluence");
+        title += " · 🌟 [Siêu gom hàng]";
+      } else if (row.divergence === "BULLISH_ABSORPTION") {
         button.classList.add("has-divergence-bullish");
         title += " · 🟢 [Hấp thụ gom]";
       } else if (row.divergence === "BEARISH_DISTRIBUTION") {
@@ -508,13 +529,36 @@ function ranking(rows) {
     // Khớp lệnh chủ động Delta (Tick rule)
     const d = row.delta || 0;
     tr.append(element("td", (d > 0 ? "+" : "") + count.format(d), "number " + direction(d)));
-    // Order book imbalance (OBI Top 3)
-    const obi = row.obi != null ? (row.obi > 0 ? "+" : "") + (row.obi * 100).toFixed(0) + "%" : "—";
-    const obiDir = row.obi > 0.1 ? "positive" : row.obi < -0.1 ? "negative" : "";
-    tr.append(element("td", obi, "number " + obiDir));
+    // Order book imbalance (OBI Top 3) with visual depth meter
+    const hasObi = typeof row.obi === "number" && Number.isFinite(row.obi);
+    const obi = hasObi ? (row.obi > 0 ? "+" : "") + (row.obi * 100).toFixed(0) + "%" : "—";
+    const obiDir = hasObi ? (row.obi > .1 ? "positive" : row.obi < -.1 ? "negative" : "") : "";
+    const obiTd = element("td", undefined, "number " + obiDir);
+    if (hasObi) {
+      const obiMeter = element("span", undefined, "obi-meter");
+      const bidPct = Math.round(Math.max(0, Math.min(100, (row.obi + 1) / 2 * 100)));
+      const askPct = 100 - bidPct;
+      obiMeter.title = `Dư mua: ${bidPct}% | Dư bán: ${askPct}%`;
+      const bidBar = element("span", undefined, "obi-bar-bid");
+      bidBar.style.width = bidPct + "%";
+      const askBar = element("span", undefined, "obi-bar-ask");
+      askBar.style.width = askPct + "%";
+      obiMeter.append(bidBar, askBar);
+      obiTd.append(obiMeter, document.createTextNode(obi));
+    } else {
+      obiTd.textContent = "—";
+    }
+    tr.append(obiTd);
 
     const signalTd = element("td");
-    if (row.divergence === "BULLISH_ABSORPTION") {
+    const isConfluence = row.confluence === "TRIPLE_CONFLUENCE" ||
+      (row.net >= 500e6 && row.ratio >= 0.15 && wRatio >= 35 && d > 0 && (row.obi || 0) >= 0.10);
+    const isDipAbsorber = data?.dip_absorption && data.dip_absorption.includes(row.symbol);
+    if (isConfluence) {
+      signalTd.append(element("span", "🌟 Siêu gom", "badge badge-confluence"));
+    } else if (isDipAbsorber) {
+      signalTd.append(element("span", "🛡️ Kháng giảm", "badge badge-bullish"));
+    } else if (row.divergence === "BULLISH_ABSORPTION") {
       signalTd.append(element("span", "Mua / giá giảm", "badge badge-bullish"));
     } else if (row.divergence === "BEARISH_DISTRIBUTION") {
       signalTd.append(element("span", "Bán / giá tăng", "badge badge-bearish"));
@@ -563,7 +607,14 @@ function ranking(rows) {
     fields.append(field);
   }
   detail.replaceChildren(title, fields);
-  if (selected.divergence === "BULLISH_ABSORPTION") {
+  const selectedConfluence = selected.confluence === "TRIPLE_CONFLUENCE" ||
+    (selected.net >= 500e6 && selected.ratio >= 0.15 && (selected.whale_ratio || 0) >= 0.35 && (selected.delta || 0) > 0 && (selected.obi || 0) >= 0.10);
+  const isSelectedDip = data?.dip_absorption && data.dip_absorption.includes(selected.symbol);
+  if (selectedConfluence) {
+    detail.append(element("p", "🌟 Siêu gom hàng: Ngoại mua ròng + Cá voi nội gom + CVD mua chủ động áp đảo (OBI > 0).", "detail-alert positive"));
+  } else if (isSelectedDip) {
+    detail.append(element("p", "🛡️ Kháng đà giảm: Cổ phiếu giữ được lực mua chủ động (CVD > 0) và khối ngoại gom ròng khi chỉ số chung điều chỉnh.", "detail-alert positive"));
+  } else if (selected.divergence === "BULLISH_ABSORPTION") {
     detail.append(element("p", "Phân kỳ: mua ròng mạnh khi giá giảm; cần kiểm chứng.", "detail-alert positive"));
   } else if (selected.divergence === "BEARISH_DISTRIBUTION") {
     detail.append(element("p", "Phân kỳ: bán ròng mạnh khi giá tăng; cần kiểm chứng.", "detail-alert negative"));
@@ -936,9 +987,9 @@ async function refresh(poll = false) {
     dailyPanel();
     dashboardOverview();
     options($("day"), data.days, dayLabel, data.day);
+    renderMarketMonitor();
     renderAnalysis(changed, poll);
     renderPipeline();
-    renderMarketMonitor();
     if (currentView === "events") renderEvents();
   } catch {
     if (version !== requestVersion) return;
@@ -1385,6 +1436,36 @@ $("play").addEventListener("click", play);
 $("analysis-preview").addEventListener("click", togglePreview);
 $("holdings-form").addEventListener("submit", lookupHoldings);
 lookupHoldings();
+function updateHeatMode(mode) {
+  heatMode = mode;
+  $("heat-mode-foreign")?.classList.toggle("active", mode === "foreign");
+  $("heat-mode-cvd")?.classList.toggle("active", mode === "cvd");
+  const caption = $("heat-caption");
+  if (caption) {
+    caption.textContent = mode === "cvd"
+      ? "Áp lực khớp lệnh thị trường (CVD Δ / Tổng KL)"
+      : "Mua bán ròng / giá trị khớp lệnh (%)";
+  }
+  const sellLabel = $("heat-legend")?.querySelector(".scale-sell");
+  const buyLabel = $("heat-legend")?.querySelector(".scale-buy");
+  const ticks = $("heat-legend")?.querySelector(".scale-ticks");
+  if (sellLabel && buyLabel && ticks) {
+    if (mode === "cvd") {
+      sellLabel.textContent = "Bán chủ động";
+      buyLabel.textContent = "Mua chủ động";
+      ticks.innerHTML = "<span>≤ −15% KL</span><span>0</span><span>≥ +15% KL</span>";
+    } else {
+      sellLabel.textContent = "Bán ròng";
+      buyLabel.textContent = "Mua ròng";
+      ticks.innerHTML = "<span>≤ −20%</span><span>0%</span><span>≥ +20%</span>";
+    }
+  }
+  heatmap(false);
+}
+
+$("heat-mode-foreign")?.addEventListener("click", () => updateHeatMode("foreign"));
+$("heat-mode-cvd")?.addEventListener("click", () => updateHeatMode("cvd"));
+
 $("heat-prev").addEventListener("click", () => { heatPage--; heatmap(false); });
 $("heat-next").addEventListener("click", () => { heatPage++; heatmap(false); });
 

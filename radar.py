@@ -65,6 +65,8 @@ class Snapshot:
     buy_active: int = 0
     sell_active: int = 0
     obi: float = 0.0
+    tw_obi: float = 0.0
+    micro_price: float = 0.0
 
 
 def amount(value):
@@ -89,9 +91,13 @@ def database(path=DB):
     connection.row_factory = sqlite3.Row
     try:
         connection.execute("PRAGMA journal_mode = WAL")
+        connection.execute("PRAGMA synchronous = NORMAL")
+        connection.execute("PRAGMA busy_timeout = 5000")
         connection.execute("PRAGMA foreign_keys = ON")
         from market_monitor import SCHEMA as MONITOR_SCHEMA
         connection.executescript(MONITOR_SCHEMA)
+        if "direction" not in {r["name"] for r in connection.execute("PRAGMA table_info(market_notifications)")}:
+            connection.execute("ALTER TABLE market_notifications ADD COLUMN direction INTEGER NOT NULL DEFAULT 0")
         connection.executescript("""
             CREATE TABLE IF NOT EXISTS snapshots (
                 cutoff TEXT, symbol TEXT, at TEXT, buy INTEGER, sell INTEGER,
@@ -101,6 +107,8 @@ def database(path=DB):
                 buy_active INTEGER DEFAULT 0,
                 sell_active INTEGER DEFAULT 0,
                 obi REAL DEFAULT 0.0,
+                tw_obi REAL DEFAULT 0.0,
+                micro_price REAL DEFAULT 0.0,
                 PRIMARY KEY (cutoff, symbol)
             );
             CREATE TABLE IF NOT EXISTS feed (
@@ -110,11 +118,15 @@ def database(path=DB):
         for col, col_type in (("whale_val", "INTEGER DEFAULT 0"),
                               ("buy_active", "INTEGER DEFAULT 0"),
                               ("sell_active", "INTEGER DEFAULT 0"),
-                              ("obi", "REAL DEFAULT 0.0")):
+                              ("obi", "REAL DEFAULT 0.0"),
+                              ("tw_obi", "REAL DEFAULT 0.0"),
+                              ("micro_price", "REAL DEFAULT 0.0")):
             try:
                 connection.execute(f"ALTER TABLE snapshots ADD COLUMN {col} {col_type}")
             except sqlite3.OperationalError:
                 pass
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_snapshots_sym_at ON snapshots(symbol, at)")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_snapshots_board_cutoff ON snapshots(board, cutoff)")
         with connection:
             yield connection
     finally:
@@ -123,7 +135,25 @@ def database(path=DB):
 
 def save_batch(connection, samples):
     cols = {r["name"] for r in connection.execute("PRAGMA table_info(snapshots)").fetchall()}
-    if "whale_val" in cols:
+    if "tw_obi" in cols:
+        connection.executemany(
+            """INSERT INTO snapshots (cutoff, symbol, at, buy, sell, value, price, room, board, segment, room_at,
+                                     whale_val, buy_active, sell_active, obi, tw_obi, micro_price)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(cutoff, symbol) DO UPDATE SET
+                 at=excluded.at, buy=excluded.buy, sell=excluded.sell, value=excluded.value,
+                 price=excluded.price, room=excluded.room, board=excluded.board,
+                 segment=excluded.segment, room_at=excluded.room_at,
+                 whale_val=excluded.whale_val, buy_active=excluded.buy_active, sell_active=excluded.sell_active,
+                 obi=excluded.obi, tw_obi=excluded.tw_obi, micro_price=excluded.micro_price
+               WHERE excluded.at >= snapshots.at""",
+            ((cutoff.isoformat(), s.symbol, s.at.isoformat(), s.buy, s.sell, s.value,
+              s.price, s.room, s.board, s.segment, s.room_at.isoformat() if s.room_at else None,
+              getattr(s, "whale_val", 0), getattr(s, "buy_active", 0), getattr(s, "sell_active", 0),
+              getattr(s, "obi", 0.0), getattr(s, "tw_obi", 0.0), getattr(s, "micro_price", 0.0))
+             for cutoff, s in samples),
+        )
+    elif "whale_val" in cols:
         connection.executemany(
             """INSERT INTO snapshots (cutoff, symbol, at, buy, sell, value, price, room, board, segment, room_at, whale_val, buy_active, sell_active, obi)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -227,6 +257,8 @@ def flow_windows(snapshots, as_of=None):
             fpr = (buy + sell) / value if value > 0 else 0.0
             whale_ratio = min(1.0, whale_val / value) if value > 0 else 0.0
             obi = getattr(after, "obi", 0.0)
+            tw_obi = getattr(after, "tw_obi", 0.0) or obi
+            micro_price = getattr(after, "micro_price", 0.0) or after.price
 
             sign = (net > 0) - (net < 0)
             streak = (streak + 1 if sign == previous_sign else 1) if sign else 0
@@ -239,7 +271,8 @@ def flow_windows(snapshots, as_of=None):
                 "cum_ratio": cum_net / cum_val if cum_val > 0 else 0.0,
                 "whale_val": whale_val, "whale_ratio": whale_ratio, "cum_whale": cum_whale,
                 "buy_active": buy_active, "sell_active": sell_active,
-                "delta": delta, "cum_delta": cum_delta, "obi": obi, "fpr": fpr,
+                "delta": delta, "cum_delta": cum_delta, "obi": obi, "tw_obi": tw_obi,
+                "micro_price": micro_price, "fpr": fpr,
                 "price_return": after.price / before.price - 1, "streak": streak,
                 "price": after.price, "segment": after.segment,
                 "room": after.room, "observed": after.at.isoformat(),
@@ -342,6 +375,7 @@ def stored_snapshots(connection, earliest=None):
     cutoff = earliest or (datetime.fromisoformat(latest) - timedelta(days=110)).date().isoformat()
     cols = {r["name"] for r in connection.execute("PRAGMA table_info(snapshots)").fetchall()}
     has_ext = "whale_val" in cols
+    has_tw = "tw_obi" in cols
     return [
         Snapshot(
             row["symbol"], datetime.fromisoformat(row["at"]), row["buy"], row["sell"],
@@ -349,7 +383,9 @@ def stored_snapshots(connection, earliest=None):
             whale_val=row["whale_val"] if has_ext and row["whale_val"] is not None else 0,
             buy_active=row["buy_active"] if has_ext and row["buy_active"] is not None else 0,
             sell_active=row["sell_active"] if has_ext and row["sell_active"] is not None else 0,
-            obi=row["obi"] if has_ext else None
+            obi=row["obi"] if has_ext else None,
+            tw_obi=row["tw_obi"] if has_tw and row["tw_obi"] is not None else 0.0,
+            micro_price=row["micro_price"] if has_tw and row["micro_price"] is not None else 0.0,
         )
         for row in connection.execute(
             "SELECT * FROM snapshots WHERE cutoff >= ? AND substr(cutoff, 12, 5) <> '15:05' ORDER BY at",

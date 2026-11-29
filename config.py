@@ -41,6 +41,18 @@ DIVERGENCE_WHALE_RATIO = .35
 
 # --- Order flow (market-wide tick rule, not foreign investors' own orders) ----------------
 WHALE_TICK_VALUE = 500_000_000
+WHALE_MIN_VALUE = 150_000_000
+WHALE_MAX_VALUE = 1_000_000_000
+WHALE_TURNOVER_PCT = 0.005  # 0.5% of reference turnover
+
+def dynamic_whale_threshold(turnover=None):
+    """Compute dynamic whale order threshold based on symbol liquidity.
+    Bounded between 150M and 1B VND, defaulting to 500M VND if turnover is unknown.
+    """
+    if not turnover or turnover <= 0:
+        return WHALE_TICK_VALUE
+    computed = int(turnover * WHALE_TURNOVER_PCT)
+    return max(WHALE_MIN_VALUE, min(WHALE_MAX_VALUE, computed))
 
 # --- Room ---------------------------------------------------------------------------------
 ROOM_CRITICAL = 500_000
@@ -51,7 +63,7 @@ LARGE_DEAL = 10_000_000_000
 LARGE_SHARE = .20
 
 # --- Telegram watchlist alerts --------------------------------------------------------------
-MONITOR_COOLDOWN = 900    # seconds before the same symbol can alert again
+MONITOR_COOLDOWN = 900    # same-side quiet period; a later opposite-side window can alert immediately
 
 # --- Retention (days). Windows only need minutes of samples; raw ticks are for replay/audit. ---
 KEEP_MARKET_SAMPLES_DAYS = 3

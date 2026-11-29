@@ -1,8 +1,19 @@
 "use strict";
 let monitorRevision = -1, monitorDirty = false, reportVersion = 0;
+let monitorReportKey = "", reportBusy = false, contextBusy = false, contextRequest = 0;
 const monitorCoverage = new Intl.NumberFormat("vi-VN",{style:"percent",maximumFractionDigits:1});
 
+function clearStockReport(message) {
+  reportVersion++;contextRequest++;reportBusy=false;contextBusy=false;
+  $("stock-report-content").textContent=message;
+  $("report-load").disabled=Boolean(data?.cloud)||!data?.monitor;
+  $("report-enrich").disabled=Boolean(data?.cloud)||data?.source!=="ssi";
+}
+
 function renderMarketMonitor() {
+  const key=JSON.stringify([data?.source,data?.day,data?.scope?.key]);
+  if(monitorReportKey && monitorReportKey!==key)clearStockReport("Bộ lọc đã thay đổi. Hãy lập lại báo cáo cho phiên và nguồn đang chọn.");
+  monitorReportKey=key;
   const m=data?.monitor;if(!m){
     $("monitor-coverage").textContent="Máy chủ chưa xuất bản dữ liệu theo dõi toàn thị trường. Cần cập nhật và xuất bản lại từ bộ thu.";
     for(const id of ["monitor-save","report-enrich","report-load"])$(id).disabled=true;
@@ -16,8 +27,8 @@ function renderMarketMonitor() {
     $("monitor-enabled").checked=prefs.enabled;monitorRevision=prefs.revision;
   }
   const cloud=Boolean(data.cloud);
-  $("monitor-save").disabled=cloud;$("report-enrich").disabled=cloud||data.source!=="ssi";
-  $("report-load").disabled=cloud;
+  $("monitor-save").disabled=cloud;$("report-enrich").disabled=cloud||data.source!=="ssi"||contextBusy;
+  $("report-load").disabled=cloud||reportBusy||contextBusy;
   if(cloud)$("monitor-feedback").textContent="Bản cloud đọc dữ liệu đã xuất bản. Cấu hình cảnh báo và báo cáo bổ sung hiện thao tác trên máy bộ thu.";
   $("monitor-catalog").replaceChildren(...m.catalog.map(item=>new Option(item.symbol+" · "+item.board,item.symbol)));
   const search=$("monitor-search").value.trim().toUpperCase();
@@ -66,15 +77,17 @@ async function saveMonitor(event){
 }
 
 async function loadStockReport(event){
-  event?.preventDefault();if(!data||data.cloud)return;
+  event?.preventDefault();if(!data?.monitor||data.cloud)return;
   const version=++reportVersion;const source=data.source;const day=data.day;
   const symbol=$("report-symbol").value.trim().toUpperCase();
+  const explain=$("report-explain").checked;
+  const isCurrent=()=>version===reportVersion&&data.source===source&&data.day===day&&$("report-symbol").value.trim().toUpperCase()===symbol;
   if(!data.monitor.catalog.some(r=>r.symbol===symbol)){$("stock-report-content").textContent="Mã không có trong danh mục cổ phiếu SSI đã lưu.";return;}
-  $("report-load").disabled=true;$("stock-report-content").textContent="Đang lập báo cáo từ kho SSI…";
+  reportBusy=true;$("report-load").disabled=true;$("stock-report-content").textContent="Đang lập báo cáo từ kho SSI…";
   try{
-    const response=await fetch("/api/stock-report?"+new URLSearchParams({symbol,source,day:day||"",explain:$("report-explain").checked?"1":"0"}));
+    const response=await fetch("/api/stock-report?"+new URLSearchParams({symbol,source,day:day||"",explain:explain?"1":"0"}));
     if(!response.ok)throw new Error();const report=await response.json();
-    if(version!==reportVersion||data.source!==source||data.day!==day)return;
+    if(!isCurrent())return;
     const target=$("stock-report-content");target.replaceChildren(element("h3",symbol+" · "+(source==="demo"?"Mô phỏng": "SSI")+" · "+(day?dayLabel(day):"Chưa có phiên")));
     if(report.current){const r=report.current;target.append(element("p","Cửa sổ "+r.minutes+" phút kết thúc "+r.slot+": áp lực ước lượng "+money(r.pressure)+
       " ("+percent.format(r.pressure_ratio)+" GTGD), giá "+percent.format(r.price_return)+". Phân loại được "+monitorCoverage.format(r.coverage)+" giá trị giao dịch."));}
@@ -82,6 +95,7 @@ async function loadStockReport(event){
     const table=element("table",undefined,"ranking");const head=table.createTHead().insertRow();["Nhóm chỉ số","Cách giải thích thay đổi"].forEach(x=>head.append(element("th",x)));
     for(const item of report.indicator_changes){const tr=table.insertRow();tr.append(element("th",item.indicator),element("td",item.driver));}
     target.append(table,element("h3","Nhận định đầu tư cơ bản"),element("p",report.assessment));
+    if(report.context_note)target.append(element("p",report.context_note));
     for(const observation of report.fundamentals?.observations||[]){
       const facts=element("dl",undefined,"event-facts");
       for(const [key,value] of Object.entries(observation.values)){const item=element("div");item.append(element("dt",key),element("dd",count.format(value)));facts.append(item);}
@@ -92,7 +106,7 @@ async function loadStockReport(event){
       target.append(element("p",change.indicator+" · kỳ "+change.period+" năm "+change.year+": "+count.format(change.current)+
         " so với "+count.format(change.previous)+" cùng kỳ năm trước; chênh lệch giá trị gốc "+count.format(change.delta)+". "+change.driver+"."));
     }
-    if($("report-explain").checked){
+    if(explain){
       target.append(element("h3","Nguyên nhân và mức xác nhận"),element("p",report.explanation.conclusion));
       for(const news of report.news||[]){
         const item=element("p",news.title+" · SSI · "+(news.published_at?observed(news.published_at):"Chưa rõ giờ công bố")+
@@ -105,8 +119,8 @@ async function loadStockReport(event){
       target.append(element("p","Bằng chứng SSI trả về dưới đây chưa được chuẩn hóa thành kết luận nhân quả. Giữ nguyên số liệu và ngày kỳ báo cáo để đối chiếu."));
       for(const item of report.context){const details=element("details");details.append(element("summary",item.tool+" · lấy lúc "+observed(item.fetched_at)),element("pre",JSON.stringify(item.payload,null,2).slice(0,32000)));target.append(details);}
     }else target.append(element("p","Chưa có BCTC/tin/nhận định SSI MCP đã lưu cho mã này. Chỉ báo giao dịch không đủ để kết luận doanh nghiệp tốt hay xấu."));
-  }catch{$("stock-report-content").textContent="Chưa lập được báo cáo. Hãy thử lại; không có nhận định thay thế bằng dữ liệu đoán.";}
-  finally{if(version===reportVersion)$("report-load").disabled=false;}
+  }catch{if(isCurrent())$("stock-report-content").textContent="Chưa lập được báo cáo. Hãy thử lại; không có nhận định thay thế bằng dữ liệu đoán.";}
+  finally{if(version===reportVersion){reportBusy=false;$("report-load").disabled=Boolean(data.cloud)||contextBusy;}}
 }
 
 function initMonitorUI(){
@@ -118,16 +132,21 @@ function initMonitorUI(){
   $("monitor-form").addEventListener("input",()=>{monitorDirty=true;});
   $("monitor-search").addEventListener("input",renderMarketMonitor);
   $("stock-report-form").addEventListener("submit",loadStockReport);
+  for(const id of ["report-symbol","report-explain"])$(id).addEventListener("input",()=>clearStockReport("Lựa chọn báo cáo đã đổi. Hãy bấm Lập báo cáo để xem dữ liệu tương ứng."));
   $("report-enrich").addEventListener("click",async()=>{
     if(!data||data.source!=="ssi"||data.cloud)return;
-    const symbol=$("report-symbol").value.trim().toUpperCase();const button=$("report-enrich");button.disabled=true;
+    const symbol=$("report-symbol").value.trim().toUpperCase();const button=$("report-enrich");
+    const version=++contextRequest;const key=monitorReportKey;
+    const isCurrent=()=>version===contextRequest&&monitorReportKey===key&&data.source==="ssi"&&$("report-symbol").value.trim().toUpperCase()===symbol;
+    contextBusy=true;button.disabled=true;$("report-load").disabled=true;
     $("stock-report-content").textContent="Đang kiểm tra kết nối SSI MCP…";
     try{
       const response=await fetch("/api/ssi-context",{method:"POST",headers:{"Content-Type":"application/json","X-Radar-Token":data.csrf_token},body:JSON.stringify({symbol})});
       const result=await response.json();if(!response.ok)throw new Error();
+      if(!isCurrent())return;
       if(result.status==="updated"){await loadStockReport();}
       else{const p=element("p",result.message||"Chưa có quyền truy cập dữ liệu bổ sung SSI MCP.");const a=element("a","Hướng dẫn đăng nhập SSI MCP");a.href="https://mcp.ssi.com.vn/docs/en/ket-noi/";a.target="_blank";a.rel="noopener noreferrer";$("stock-report-content").replaceChildren(p,a);}
-    }catch{$("stock-report-content").textContent="Không đọc được SSI MCP. Chưa xác định nguyên nhân, không suy diễn thành không có tin.";}
-    finally{button.disabled=data.source!=="ssi";}
+    }catch{if(isCurrent())$("stock-report-content").textContent="Không đọc được SSI MCP. Chưa xác định nguyên nhân, không suy diễn thành không có tin.";}
+    finally{if(version===contextRequest){contextBusy=false;button.disabled=data.source!=="ssi"||Boolean(data.cloud);$("report-load").disabled=reportBusy||Boolean(data.cloud);}}
   });
 }

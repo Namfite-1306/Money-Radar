@@ -6,7 +6,7 @@ import re
 from datetime import datetime, timedelta
 from urllib.request import Request, build_opener
 
-from analysis_tools import divergence_signal, price_response, room_status, strong
+from analysis_tools import confluence_signal, divergence_signal, price_response, room_status
 from radar import VN, database, flow_windows, stored_snapshots
 from ssi import NoRedirect
 
@@ -71,9 +71,10 @@ def dispatch_foreign(config, now=None):
         if symbols_filter and r["symbol"] not in symbols_filter:
             continue
         r["divergence"] = divergence_signal(r)
+        r["confluence"] = confluence_signal(r)
         r["room_status"] = room_status(r)
         is_strong = abs(r["net"]) >= min_net and abs(r["ratio"]) >= min_ratio
-        is_div = allow_div and r["divergence"] and abs(r["net"]) >= (min_net / 2)
+        is_div = allow_div and (r["divergence"] or r["confluence"]) and abs(r["net"]) >= (min_net / 2)
         if is_strong or is_div:
             candidates.append(r)
 
@@ -84,7 +85,9 @@ def dispatch_foreign(config, now=None):
     lines = [f"Radar SSI · {day} · Cảnh báo dòng tiền ngoại"]
     for row in batch:
         tags = []
-        if row.get("divergence") == "BULLISH_ABSORPTION":
+        if row.get("confluence") == "TRIPLE_CONFLUENCE":
+            tags.append("🌟 [Siêu gom]")
+        elif row.get("divergence") == "BULLISH_ABSORPTION":
             tags.append("🟢 [Hấp thụ]")
         elif row.get("divergence") == "BEARISH_DISTRIBUTION":
             tags.append("🔴 [Phân phối]")
@@ -148,20 +151,24 @@ def dispatch(config, now=None):
         sent = {(r["board"], r["symbol"], r["slot"]) for r in connection.execute(
             "SELECT board,symbol,slot FROM market_notifications WHERE day=? AND version=?", (day, VERSION))}
         # Windows overlap (5 minutes, advancing every minute), so one burst would otherwise alert
-        # on five consecutive slots. Alert at most once per symbol per cooldown.
-        quiet = {r[0] for r in connection.execute(
-            "SELECT DISTINCT symbol FROM market_notifications WHERE version=? AND at>=?",
-            (VERSION, (now - timedelta(seconds=MONITOR_COOLDOWN)).isoformat()))}
+        # on five consecutive slots. Suppress same-side repeats, but don't hide a later reversal.
+        quiet = {(r["board"], r["symbol"]):dict(r) for r in connection.execute(
+            "SELECT board,symbol,slot,direction,at FROM market_notifications WHERE day=? AND version=? AND at>=? ORDER BY at",
+            (day,VERSION,(now - timedelta(seconds=MONITOR_COOLDOWN)).isoformat()))}
     best = {}
     for row in rows:
         end = datetime.fromisoformat(row["day"] + "T" + row["slot"]).replace(tzinfo=VN)
         if row["day"] != day or not 0 <= (now - end).total_seconds() <= 300:
             continue
-        if row["symbol"] not in prefs["symbols"] or row["symbol"] in quiet:
+        if row["symbol"] not in prefs["symbols"]:
+            continue
+        previous=quiet.get((row["board"],row["symbol"]))
+        side=1 if row["pressure"]>0 else -1
+        if previous and (previous["direction"] in (0,side) or row["slot"]<=previous["slot"]):
             continue
         if (row["board"], row["symbol"], row["slot"]) in sent or not urgent(row, prefs):
             continue
-        if row["symbol"] not in best or abs(row["pressure"]) > abs(best[row["symbol"]]["pressure"]):
+        if row["symbol"] not in best or row["slot"] > best[row["symbol"]]["slot"]:
             best[row["symbol"]] = row
     if not best:
         return
@@ -180,5 +187,5 @@ def dispatch(config, now=None):
         logging.warning("Chưa gửi được cảnh báo danh mục.")
         return
     with database() as connection:
-        connection.executemany("INSERT OR IGNORE INTO market_notifications VALUES (?,?,?,?,?,?)",
-                               ((day, r["board"], r["symbol"], r["slot"], VERSION, now.isoformat()) for r in batch))
+        connection.executemany("INSERT OR IGNORE INTO market_notifications (day,board,symbol,slot,version,at,direction) VALUES (?,?,?,?,?,?,?)",
+                               ((day, r["board"], r["symbol"], r["slot"], VERSION, now.isoformat(),1 if r["pressure"]>0 else -1) for r in batch))

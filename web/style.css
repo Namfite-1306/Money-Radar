@@ -351,12 +351,68 @@ thead th{font-size:.72rem;color:var(--muted);border-bottom:1px solid var(--rule)
   color: #72a9e2;
   border: 1px solid #4a77a8;
 }
+.badge-confluence {
+  background: color-mix(in srgb, #f5a623 25%, transparent);
+  color: #ffbe3b;
+  border: 1px solid #d48806;
+  font-weight: 700;
+}
+.obi-meter {
+  display: inline-flex;
+  width: 36px;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--missing);
+  vertical-align: middle;
+  margin-right: 5px;
+}
+.obi-bar-bid {
+  background: var(--buy);
+  height: 100%;
+}
+.obi-bar-ask {
+  background: var(--sell);
+  height: 100%;
+}
 .cell.has-divergence-bullish {
   box-shadow: inset 0 0 0 1.5px var(--buy);
 }
 .cell.has-divergence-bearish {
   box-shadow: inset 0 0 0 1.5px var(--sell);
 }
+.cell.has-confluence {
+  box-shadow: inset 0 0 0 2px #f5a623;
+}
+.heat-mode-group {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 2px;
+  background: var(--inset);
+  border: 1px solid var(--rule-strong);
+  border-radius: 6px;
+  padding: 8px;
+}
+.btn-heat-mode {
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: .8125rem;
+  font-weight: 600;
+  padding: 8px 12px;
+  min-height: 36px;
+  white-space: nowrap;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.btn-heat-mode.active {
+  background: var(--selected);
+  color: var(--accent);
+}
+.btn-heat-mode:hover:not(.active) {
+  color: var(--ink);
+}
+.heat-heading { flex-wrap: wrap; }
 
 /* Modals */
 .modal-dialog {

@@ -77,6 +77,36 @@ def divergence_signal(row):
     return None
 
 
+def confluence_signal(row):
+    """Triple-confluence detection (Siêu gom):
+    1. Foreign flow positive: net >= 500M and ratio >= 0.15
+    2. Whale order flow dominant: whale_ratio >= 0.35
+    3. Active buying & book imbalance positive: delta > 0 and (obi or 0) >= 0.10
+    """
+    net = row.get("net", 0) or 0
+    ratio = row.get("ratio", 0) or 0
+    whale_ratio = row.get("whale_ratio", 0) or 0
+    delta = row.get("delta", 0) or 0
+    obi = row.get("obi", 0) or 0.0
+
+    if net >= 500_000_000 and ratio >= 0.15 and whale_ratio >= 0.35 and delta > 0 and obi >= 0.10:
+        return "TRIPLE_CONFLUENCE"
+    return None
+
+
+def market_dip_absorption(rows, benchmark_change):
+    """Scan for resilient outperforming stocks during market dips (benchmark_change <= -0.003):
+    Stocks that have positive CVD (delta > 0) and positive foreign flow (net > 0).
+    """
+    if benchmark_change is None or benchmark_change > -0.003:
+        return []
+    candidates = []
+    for r in rows:
+        if r.get("delta", 0) > 0 and r.get("net", 0) > 0 and r.get("whale_ratio", 0) >= 0.20:
+            candidates.append(r)
+    return sorted(candidates, key=lambda x: -(x.get("delta", 0) * (x.get("price", 1))))
+
+
 def room_status(row):
     room = row.get("room")
     if room is None:
@@ -149,6 +179,7 @@ def enrich(connection, rows, context, simulated=False):
         }
         row["reaction"] = price_response(row)
         row["divergence"] = divergence_signal(row)
+        row["confluence"] = confluence_signal(row)
         row["room_status"] = room_status(row)
         row["strong"] = strong(row)
         events = [] if simulated else [

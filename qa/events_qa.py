@@ -1,4 +1,7 @@
-import json,time,urllib.request,base64
+import json
+import time
+import urllib.request
+import base64
 from pathlib import Path
 from websockets.sync.client import connect
 p=Path('data')
@@ -19,7 +22,7 @@ def js(code,awaitPromise=False):
  if 'exceptionDetails' in r: raise Exception(r['exceptionDetails'])
  return r.get('result',{}).get('value')
 def wait(code):
- for i in range(450):
+ for _ in range(450):
   if js(code):return
   time.sleep(.1)
  raise Exception('Timeout: '+code)

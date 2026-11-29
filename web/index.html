@@ -182,7 +182,11 @@
           <div class="panel-heading heat-heading">
             <div>
               <h2>Bản đồ dòng tiền</h2>
-              <p>Mua bán ròng / giá trị khớp lệnh (%)</p>
+              <p id="heat-caption">Mua bán ròng / giá trị khớp lệnh (%)</p>
+            </div>
+            <div class="heat-mode-group">
+              <button type="button" id="heat-mode-foreign" class="btn-heat-mode active" title="Hiển thị theo Mua bán ròng Khối ngoại">Khối ngoại</button>
+              <button type="button" id="heat-mode-cvd" class="btn-heat-mode" title="Hiển thị theo Lực mua/bán chủ động thị trường (CVD Delta)">Thị trường CVD</button>
             </div>
             <span id="heat-selection" class="heat-selection" hidden></span>
           </div>

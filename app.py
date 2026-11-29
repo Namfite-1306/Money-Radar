@@ -2,6 +2,7 @@
 import argparse
 from datetime import date, datetime
 from functools import lru_cache
+import gzip
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
@@ -12,7 +13,7 @@ from threading import Lock
 from time import monotonic
 from urllib.parse import parse_qs, urlsplit
 
-from analysis_tools import comparison, context_data, enrich, holdings_for
+from analysis_tools import comparison, context_data, enrich, holdings_for, market_dip_absorption
 from evaluation import cumulative
 import market_monitor
 from events import audit_for, build_events, init_store, persist_events, review_event, ReviewConflict
@@ -146,6 +147,15 @@ def dashboard(source, requested_day, scope="ALL", exclude_noise=False):
         daily = None
         market_rows = market_monitor.simulated_windows(session)
     events = build_events(history, day, source, exclude_noise) if day else []
+    main_benchmark = benchmarks[0] if benchmarks else None
+    bench_ret = None
+    if main_benchmark and main_benchmark.get("change_pct") is not None:
+        try:
+            bench_ret = float(main_benchmark["change_pct"]) / 100.0
+        except (ValueError, TypeError):
+            pass
+    dip_absorbers = market_dip_absorption(session, bench_ret) if bench_ret is not None else []
+
     with database() as connection:
         init_store(connection)
         persist_events(connection, events)
@@ -161,6 +171,7 @@ def dashboard(source, requested_day, scope="ALL", exclude_noise=False):
         "context_error": context_error,
         "events": events, "pipeline": pipeline, "csrf_token": WRITE_TOKEN,
         "monitor": monitor,
+        "dip_absorption": [r["symbol"] for r in dip_absorbers[:10]],
     }
 
 
@@ -332,8 +343,6 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Invalid report")
             if day and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
                 raise ValueError("Invalid date")
-            if day and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
-                raise ValueError("Invalid date")
             if day: date.fromisoformat(day)
             monitor = stock_monitor(source, day, symbol)
             with database() as connection:
@@ -430,8 +439,17 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(json.dumps({"error": message}, ensure_ascii=False).encode(), "application/json", code)
 
     def reply(self, body, mime, code=200):
+        accept_encoding = self.headers.get("Accept-Encoding", "")
+        compressed = False
+        if "gzip" in accept_encoding and len(body) > 512 and any(t in mime for t in ("json", "text", "javascript", "css")):
+            body = gzip.compress(body, compresslevel=6)
+            compressed = True
         self.send_response(code)
-        self.send_header("Content-Type", mime + "; charset=utf-8")
+        content_type = mime + ("; charset=utf-8" if any(t in mime for t in ("text", "json", "javascript", "css")) else "")
+        self.send_header("Content-Type", content_type)
+        if compressed:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         if self.close_connection:

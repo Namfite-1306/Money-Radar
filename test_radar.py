@@ -8,7 +8,8 @@ from unittest.mock import patch
 
 import collect_ssi
 import app
-from analysis_tools import comparison, divergence_signal, enrich, room_status
+from analysis_tools import comparison, confluence_signal, divergence_signal, enrich, market_dip_absorption, room_status
+from config import dynamic_whale_threshold
 import telegram_alerts
 from app import dashboard
 from check_ssi import normalize
@@ -295,6 +296,41 @@ class RadarTests(unittest.TestCase):
         self.assertEqual(rows[1]["delta"], 300) # 400 - 100
         self.assertEqual(rows[1]["cum_delta"], 500) # 200 + 300
         self.assertEqual(rows[1]["obi"], -0.05)
+
+    def test_triple_confluence_and_dip_absorption(self):
+        super_buy = {
+            "symbol": "HPG", "price": 25000,
+            "net": 800_000_000, "ratio": 0.25,
+            "whale_ratio": 0.45, "delta": 150_000,
+            "obi": 0.18, "price_return": 0.005
+        }
+        normal = {
+            "symbol": "VND", "price": 18000,
+            "net": 100_000_000, "ratio": 0.05,
+            "whale_ratio": 0.10, "delta": -20_000,
+            "obi": -0.05, "price_return": -0.002
+        }
+        self.assertEqual(confluence_signal(super_buy), "TRIPLE_CONFLUENCE")
+        self.assertIsNone(confluence_signal(normal))
+
+        # Market Dip Absorption
+        # Market dips -0.5%
+        resilient = market_dip_absorption([super_buy, normal], benchmark_change=-0.005)
+        self.assertEqual([r["symbol"] for r in resilient], ["HPG"])
+
+        # Market is green (+0.3%), no dip absorption
+        green_mkt = market_dip_absorption([super_buy, normal], benchmark_change=0.003)
+        self.assertEqual(green_mkt, [])
+
+    def test_dynamic_whale_threshold(self):
+        # 50B turnover -> 0.5% is 250M
+        self.assertEqual(dynamic_whale_threshold(50_000_000_000), 250_000_000)
+        # 10B turnover -> 0.5% is 50M, bounded to min 150M
+        self.assertEqual(dynamic_whale_threshold(10_000_000_000), 150_000_000)
+        # 500B turnover -> 0.5% is 2.5B, bounded to max 1B
+        self.assertEqual(dynamic_whale_threshold(500_000_000_000), 1_000_000_000)
+        # None -> default 500M
+        self.assertEqual(dynamic_whale_threshold(None), 500_000_000)
 
 
 if __name__ == "__main__":

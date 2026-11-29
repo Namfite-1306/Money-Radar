@@ -42,7 +42,8 @@ def assess(now, feed, last_snapshot, last_events):
             "?" if elapsed is None else int(elapsed.total_seconds())))
     since_data = age(now, last_snapshot)
     # Only meaningful once the market has been open a while (first window needs 15 minutes).
-    if now.time() >= time(9, 30) and (since_data is None or since_data > DATA_STALE):
+    expect_data = time(9,30)<=now.time()<=time(11,40) or now.time()>=time(13,10)
+    if expect_data and (since_data is None or since_data > DATA_STALE):
         problems.append("Không có mẫu nội phiên mới trong 10 phút.")
     since_events = age(now, last_events)
     if now.time() >= time(9, 30) and (since_events is None or since_events > EVENTS_STALE):
@@ -51,9 +52,12 @@ def assess(now, feed, last_snapshot, last_events):
 
 
 def read(connection):
+    tables={row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     feed = connection.execute("SELECT state, at FROM feed WHERE id = 1").fetchone()
-    snapshot = connection.execute("SELECT MAX(at) FROM snapshots").fetchone()[0]
-    events = connection.execute("SELECT at FROM workflow_runs WHERE name = 'events'").fetchone()
+    stamps = [connection.execute("SELECT MAX(at) FROM " + table).fetchone()[0]
+              for table in ("snapshots", "market_samples") if table in tables]
+    snapshot = max((stamp for stamp in stamps if stamp), default=None)
+    events = connection.execute("SELECT at FROM workflow_runs WHERE name = 'events'").fetchone() if "workflow_runs" in tables else None
     return (tuple(feed) if feed else None), snapshot, (events[0] if events else None)
 
 

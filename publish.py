@@ -99,9 +99,11 @@ class Publisher:
             for noise in ((False, True) if self.noise else (False,)):
                 yield scope, noise
 
-    def guarded(self, label, action):
+    def guarded(self, label, action, *args, **kwargs):
+        """Run ``action`` and count, not raise, cloud failures. Arguments are passed explicitly so loop
+        variables are bound at call time rather than captured by a closure."""
         try:
-            return action()
+            return action(*args, **kwargs)
         except (SupabaseError, ValueError, OSError) as error:
             self.errors += 1
             logging.warning("Xuất bản %s lỗi (%s).", label, type(error).__name__)
@@ -110,12 +112,12 @@ class Publisher:
     def publish_latest(self, force=False):
         count, days = 0, []
         for scope, noise in self.variants(self.scopes):
-            payload = self.guarded("%s/%s" % (scope, noise), lambda: self.publish_payload("ssi", scope, noise, force=force))
+            payload = self.guarded("%s/%s" % (scope, noise), self.publish_payload, "ssi", scope, noise, force=force)
             if payload:
                 count += 1
                 days = payload.get("days") or days
         for scope in DEMO_SCOPES:
-            if self.guarded("demo/" + scope, lambda: self.publish_payload("demo", scope, False)):
+            if self.guarded("demo/" + scope, self.publish_payload, "demo", scope, False):
                 count += 1
         return count, days
 
@@ -124,20 +126,21 @@ class Publisher:
         for day in days[1:1 + self.history_days]:
             for scope, noise in self.variants(self.scopes):
                 if self.guarded("%s/%s/%s" % (day, scope, noise),
-                                lambda: self.publish_payload("ssi", scope, noise, day=day)):
+                                self.publish_payload, "ssi", scope, noise, day=day):
                     count += 1
         return count
+
+    def publish_one_evaluation(self, scope, noise):
+        result = self.evaluate(scope, 20, 20, noise)
+        self.db.upsert("radar_evaluations", [{
+            "scope": scope, "noise": noise, "payload": result,
+            "updated_at": datetime.now(VN).isoformat()}], "scope,noise")
+        return True
 
     def publish_evaluation(self):
         count = 0
         for scope, noise in self.variants(self.scopes):
-            def one():
-                result = self.evaluate(scope, 20, 20, noise)
-                self.db.upsert("radar_evaluations", [{
-                    "scope": scope, "noise": noise, "payload": result,
-                    "updated_at": datetime.now(VN).isoformat()}], "scope,noise")
-                return True
-            count += bool(self.guarded("đánh giá %s/%s" % (scope, noise), one))
+            count += bool(self.guarded("đánh giá %s/%s" % (scope, noise), self.publish_one_evaluation, scope, noise))
         return count
 
     def prune(self, now):
@@ -204,7 +207,7 @@ def main(argv=None):
         try:
             check(publisher.db)
         except SupabaseError as error:
-            raise SystemExit("Lỗi {}: {}. Đã chạy supabase/migrations chưa?".format(error.status, error.message))
+            raise SystemExit("Lỗi {}: {}. Đã chạy supabase/migrations chưa?".format(error.status, error.message)) from None
         return 0
     if not args.once:
         raise SystemExit("Dùng --once, hoặc để collect_ssi.py tự xuất bản khi chạy.")
