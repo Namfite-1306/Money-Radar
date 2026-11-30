@@ -21,6 +21,11 @@ class Settings:
         self.secret = (env.get("RADAR_SESSION_SECRET") or "").strip()
 
     @property
+    def public(self):
+        """No login configured at all: the deployment is an open, read-only view."""
+        return not self.password and not self.secret
+
+    @property
     def configured(self):
         return len(self.password) >= MIN_PASSWORD and len(self.secret) >= MIN_SECRET
 

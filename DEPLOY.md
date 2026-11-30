@@ -3,7 +3,7 @@
 ```text
 SSI WebSocket → collect_ssi.py ──► SQLite (nơi tính toán)
                     │  ├─► Telegram (cảnh báo)
-                    │  └─► publish: Supabase Postgres ──► hàm Python trên Vercel ──► trình duyệt (có mật khẩu)
+                    │  └─► publish: Supabase Postgres ──► hàm Python trên Vercel ──► trình duyệt (mặc định công khai, chỉ đọc)
                     └─ ghi rà soát ◄──────────── POST /api/event-review (RPC review_event)
 ```
 
@@ -55,8 +55,8 @@ Từ đó `collect_ssi.py` tự xuất bản mỗi 2 phút trong giờ giao dị
 |---|---|
 | `SUPABASE_URL` | Project URL |
 | `SUPABASE_SERVICE_ROLE_KEY` | khóa service_role |
-| `RADAR_PASSWORD` | mật khẩu dài, tối thiểu 12 ký tự (nên 20+ ký tự ngẫu nhiên) |
-| `RADAR_SESSION_SECRET` | chuỗi ngẫu nhiên tối thiểu 32 ký tự |
+| `RADAR_PASSWORD` | *Không bắt buộc.* Bỏ trống = không đăng nhập (công khai, chỉ đọc). Đặt để bật đăng nhập: tối thiểu 12 ký tự |
+| `RADAR_SESSION_SECRET` | *Không bắt buộc.* Phải đặt cùng `RADAR_PASSWORD`: chuỗi ngẫu nhiên tối thiểu 32 ký tự |
 
 Tạo giá trị ngẫu nhiên:
 
@@ -64,10 +64,18 @@ Tạo giá trị ngẫu nhiên:
 python -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
-3. Deploy. Mở địa chỉ `https://<project>.vercel.app`, đăng nhập bằng `RADAR_PASSWORD`.
+3. Deploy. Mở địa chỉ `https://<project>.vercel.app`. Nếu không đặt hai biến mật khẩu thì vào thẳng dashboard, không có màn hình đăng nhập.
 4. Điền `RADAR_PUBLIC_URL=https://<project>.vercel.app` vào `.env` máy bộ thu để Telegram gửi kèm liên kết.
 
-Đăng nhập: cookie ký HMAC (`HttpOnly`, `Secure`, `SameSite=Strict`, hiệu lực 12 giờ), ghi rà soát cần thêm token CSRF gắn với phiên. Không có giới hạn số lần thử ở phía máy chủ (serverless không có trạng thái), nên dùng mật khẩu dài; có thể bật Vercel Firewall rate limit nếu gói của bạn hỗ trợ. Đăng xuất: gọi `/api/logout`.
+**Chế độ không đăng nhập (mặc định khi không đặt `RADAR_PASSWORD` và `RADAR_SESSION_SECRET`).** Bất kỳ ai biết địa chỉ đều xem được dữ liệu thị trường đã xuất bản. Để việc đó an toàn hơn, bản công khai luôn **chỉ đọc**:
+
+- Không ghi được rà soát (`/api/event-review` trả 403) và không đọc được nhật ký rà soát (`/api/event-audit` trả 403).
+- Danh mục theo dõi, ngưỡng cảnh báo và ghi chú rà soát bị ẩn khỏi phản hồi, kể cả khi đã nằm trong dữ liệu xuất bản.
+- Chỉ đặt **một** trong hai biến mật khẩu hoặc đặt giá trị quá yếu thì máy chủ từ chối mọi yêu cầu (503) thay vì mở công khai.
+
+Cân nhắc trước khi để công khai: dữ liệu giao dịch từ SSI có thể bị điều khoản dữ liệu của SSI hạn chế phân phối lại. Nếu có nghi ngại, hãy bật đăng nhập.
+
+**Bật đăng nhập (một người dùng).** Đặt cả `RADAR_PASSWORD` và `RADAR_SESSION_SECRET` rồi deploy lại. Cookie ký HMAC (`HttpOnly`, `Secure`, `SameSite=Strict`, hiệu lực 12 giờ); ghi rà soát cần thêm token CSRF gắn với phiên. Không có giới hạn số lần thử ở phía máy chủ (serverless không có trạng thái), nên dùng mật khẩu dài. Đăng xuất: gọi `/api/logout`.
 
 ## 4. Vận hành hằng ngày
 
@@ -87,5 +95,5 @@ python -c "import secrets; print(secrets.token_urlsafe(32))"
 ## Xử lý sự cố trên Vercel
 
 - **Mọi URL trả `{"error": "Chỉ chấp nhận truy cập cục bộ cùng nguồn."}`:** Vercel đang chạy `app.py` (máy chủ cục bộ). `app.py` phải nằm trong `.vercelignore`; điểm vào của bản cloud là `index.py` (WSGI, bọc `cloud/handlers.py`). `test_vercel_bundle.py` kiểm tra điều này.
-- **Kiểm tra sau khi deploy:** `/` phải chuyển sang `/login`; `/api/radar` khi chưa đăng nhập phải trả `{"error": "Cần đăng nhập."}` (401). Nếu thấy hai kết quả đó thì hàm cloud đang chạy.
+- **Kiểm tra sau khi deploy:** không đặt mật khẩu thì `/` mở thẳng dashboard (200) và `/api/event-review` trả 403 "Bản công khai chỉ đọc"; có đặt mật khẩu thì `/` chuyển sang `/login` và `/api/radar` trả `{"error": "Cần đăng nhập."}` (401). Thấy các kết quả đó là hàm cloud đang chạy.
 - Chỉ bản deployment **Ready** mới thay địa chỉ chính. Nếu bản mới lỗi build, tên miền vẫn trỏ về bản cũ và bạn sẽ thấy lỗi cũ; mở **Deployments** và đọc log của bản mới nhất.

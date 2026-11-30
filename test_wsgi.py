@@ -80,6 +80,16 @@ class WsgiTests(unittest.TestCase):
                             "Content-Type": "application/json"}, body=json.dumps({"password": PASSWORD}).encode())
         self.assertEqual(status, 403)
 
+    def test_open_deployment_serves_the_dashboard_without_login(self):
+        open_app = App({}, self.db, clock=lambda: 1_800_000_000, sleep=lambda s: None)
+        self.db.add(payload())
+        self.assertEqual(call(open_app, "GET", "/")[0], 200)
+        self.assertEqual(call(open_app, "GET", "/login")[0], 302)
+        self.assertEqual(call(open_app, "GET", "/api/radar", "source=ssi")[0], 200)
+        status, _, body = call(open_app, "POST", "/api/event-review", headers={
+            "Origin": "https://radar.example.app", "Content-Type": "application/json"}, body=b"{}")
+        self.assertEqual(status, 403)
+
     def test_security_headers_survive_the_adapter(self):
         _, headers, _ = call(self.app, "GET", "/login")
         self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])

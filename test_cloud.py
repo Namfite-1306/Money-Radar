@@ -95,8 +95,10 @@ def body(response):
 
 class AuthTests(unittest.TestCase):
     def test_unconfigured_server_refuses_everything(self):
-        for env in ({}, {"RADAR_PASSWORD": "short", "RADAR_SESSION_SECRET": SECRET},
-                    {"RADAR_PASSWORD": PASSWORD, "RADAR_SESSION_SECRET": "tiny"}):
+        # Login is off only when NEITHER setting exists; a partial or weak setup must fail closed.
+        for env in ({"RADAR_PASSWORD": "short", "RADAR_SESSION_SECRET": SECRET},
+                    {"RADAR_PASSWORD": PASSWORD, "RADAR_SESSION_SECRET": "tiny"},
+                    {"RADAR_PASSWORD": PASSWORD}, {"RADAR_SESSION_SECRET": SECRET}):
             app, _, _ = make(env=env)
             self.assertEqual(req(app, "login", "POST", body={"password": PASSWORD}).status, 503)
             self.assertEqual(req(app, "radar").status, 503)
@@ -134,6 +136,73 @@ class AuthTests(unittest.TestCase):
         for route, query in (("radar", "source=ssi"), ("evaluation", ""), ("holdings", "symbol=HPG"),
                              ("event-audit", "id=" + "a" * 32)):
             self.assertEqual(req(app, route, query=query).status, 401, route)
+
+
+def public_payload():
+    item = payload()
+    item["monitor"] = {"preferences": {"symbols": ["HPG", "FPT"], "min_net": 5e9, "min_ratio": .4, "min_coverage": .9,
+                                       "enabled": True, "revision": 7, "updated_at": "x"},
+                       "alerts": [{"symbol": "HPG", "watched": True}], "stocks": [], "catalog": []}
+    return item
+
+
+class PublicModeTests(unittest.TestCase):
+    """No RADAR_PASSWORD / RADAR_SESSION_SECRET: an open, read-only dashboard that hides personal data."""
+
+    def setUp(self):
+        self.app, self.db, _ = make(env={})
+        self.db.add(public_payload())
+
+    def test_pages_are_open_and_there_is_no_login_screen(self):
+        self.assertTrue(self.app.public)
+        for name in ("index.html", "app.js", "events-ui.js", "monitor-ui.js", "market-study.js", "style.css"):
+            self.assertEqual(req(self.app, "web", query="f=" + name).status, 200, name)
+        redirect = req(self.app, "web", query="f=login.html")
+        self.assertEqual((redirect.status, dict(redirect.headers)["Location"]), (302, "/"))
+        self.assertEqual(req(self.app, "login", "POST", body={"password": PASSWORD}).status, 404)
+        self.assertEqual(req(self.app, "web", query="f=../app.py").status, 404)
+
+    def test_data_is_readable_without_a_session(self):
+        data = body(req(self.app, "radar", query="source=ssi"))
+        self.assertEqual(data["day"], "2026-11-09")
+        self.assertEqual(data["csrf_token"], "")
+        self.assertTrue(data["cloud"]["public"])
+        self.assertEqual(req(self.app, "evaluation", query="scope=ALL").status, 200)
+        self.assertEqual(req(self.app, "holdings", query="symbol=HPG").status, 200)
+
+    def test_watchlist_thresholds_and_review_notes_are_not_published(self):
+        self.db.reviews = [{"event_id": EVENT["id"], "state": "verified", "note": "ghi chú riêng tư", "revision": 2,
+                            "fingerprint": "fp1", "updated_at": "2026-11-09T03:00:00+00:00"}]
+        response = req(self.app, "radar", query="source=ssi")
+        self.assertNotIn("riêng tư".encode(), response.body)
+        data = body(response)
+        self.assertEqual(data["monitor"]["preferences"]["symbols"], [])
+        self.assertFalse(data["monitor"]["preferences"]["enabled"])
+        self.assertFalse(data["monitor"]["alerts"][0]["watched"])
+        review = data["events"][0]["review"]
+        self.assertEqual((review["state"], review["note"]), ("verified", ""))
+        self.assertNotIn("HPG, FPT", response.body.decode())
+
+    def test_nothing_can_be_written_and_the_audit_log_is_hidden(self):
+        review = {"id": "a" * 32, "state": "reviewing", "note": "x", "revision": 0, "fingerprint": "fp1"}
+        for headers in ({}, {"Origin": "https://radar.example.app"}):
+            response = req(self.app, "event-review", "POST", body=review, headers=headers)
+            self.assertEqual(response.status, 403)
+            self.assertIn("chỉ đọc", body(response)["error"])
+        self.assertFalse([c for c in self.db.calls if c[0] == "review_event"])
+        self.assertEqual(req(self.app, "event-audit", query="id=" + "a" * 32).status, 403)
+
+    def test_cross_site_reads_are_still_refused_and_stale_data_is_still_flagged(self):
+        evil = req(self.app, "radar", query="source=ssi", headers={"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(evil.status, 403)
+        stale_app, stale_db, _ = make(env={})
+        stale_db.add(public_payload(), updated="2026-11-09T02:50:00+00:00")
+        self.assertEqual(body(req(stale_app, "radar", query="source=ssi"))["state"], "stale")
+
+    def test_a_password_turns_login_back_on(self):
+        guarded, _, _ = make()
+        self.assertFalse(guarded.public)
+        self.assertEqual(req(guarded, "radar", query="source=ssi").status, 401)
 
 
 class WebTests(unittest.TestCase):

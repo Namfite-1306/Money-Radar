@@ -21,6 +21,7 @@ WEB = ROOT / "web"
 VN = timezone(timedelta(hours=7))
 STALE_AFTER = 180  # seconds without a publish while the market is open
 MAX_BODY = 8192
+READ_ONLY = "Bản công khai chỉ đọc. Đặt RADAR_PASSWORD và RADAR_SESSION_SECRET để bật đăng nhập và ghi rà soát."
 
 PUBLIC_FILES = {"login.html": "text/html", "login.js": "text/javascript", "style.css": "text/css"}
 PRIVATE_FILES = {"index.html": "text/html", "app.js": "text/javascript",
@@ -83,6 +84,7 @@ class App:
     def __init__(self, env, db=None, clock=time.time, sleep=time.sleep):
         self.env, self.clock, self.sleep = env, clock, sleep
         self.settings = auth.Settings(env)
+        self.public = self.settings.public
         self._db = db
 
     @property
@@ -129,6 +131,13 @@ class App:
 
     def guard(self, request, write=False):
         """Return (signature, None) when allowed, else (None, error response)."""
+        if self.public:
+            # Open read-only mode: anyone may read published data, nobody may write.
+            if write:
+                return None, fail(403, READ_ONLY)
+            if not self.same_origin(request, False):
+                return None, fail(403, "Nguồn yêu cầu không hợp lệ.")
+            return "", None
         if not self.settings.configured:
             return None, fail(503, "Máy chủ chưa cấu hình đăng nhập (RADAR_PASSWORD, RADAR_SESSION_SECRET).")
         if not self.same_origin(request, write):
@@ -146,6 +155,11 @@ class App:
         mime = PUBLIC_FILES.get(name) or PRIVATE_FILES.get(name)
         if request.method != "GET" or mime is None:
             return fail(404, "Không tìm thấy tệp.")
+        if self.public:
+            # No login screen when login is off.
+            if name == "login.html":
+                return Response(302, b"", "text/plain", [("Location", "/")])
+            return Response(200, (WEB / name).read_bytes(), mime)
         if name in PRIVATE_FILES and not self.session(request):
             if name == "index.html":
                 return Response(302, b"", "text/plain", [("Location", "/login")])
@@ -156,6 +170,8 @@ class App:
 
     # ---- login / logout --------------------------------------------------------------
     def login(self, request):
+        if self.public:
+            return fail(404, "Đăng nhập đang tắt: bản công khai chỉ đọc.")
         if request.method != "POST":
             return fail(405, "Chỉ chấp nhận POST.")
         if not self.settings.configured:
@@ -207,10 +223,25 @@ class App:
         published = parse_ts(row["updated_at"])
         if source == "ssi" and market_open(self.now()) and (self.now() - published).total_seconds() > STALE_AFTER:
             payload["state"] = "stale"
-        payload["cloud"] = {"published_at": row["updated_at"]}
-        payload["csrf_token"] = auth.csrf_token(self.settings, signature)
+        payload["cloud"] = {"published_at": row["updated_at"], "public": self.public}
+        payload["csrf_token"] = "" if self.public else auth.csrf_token(self.settings, signature)
         self.overlay_reviews(payload, source, row["day"])
+        if self.public:
+            self.redact(payload)
         return self.pack(payload, request)
+
+    @staticmethod
+    def redact(payload):
+        """An open deployment must not reveal the owner's watchlist, thresholds or review notes."""
+        monitor = payload.get("monitor")
+        if isinstance(monitor, dict):
+            monitor["preferences"] = {"symbols": [], "min_net": 1e9, "min_ratio": .2, "min_coverage": .6,
+                                      "enabled": False, "revision": 0, "updated_at": None}
+            for alert in monitor.get("alerts", []):
+                alert["watched"] = False
+        for event in payload.get("events", []):
+            if isinstance(event.get("review"), dict):
+                event["review"]["note"] = ""
 
     def overlay_reviews(self, payload, source, day):
         """Reviews live in Supabase, so show their current state rather than the published one."""
@@ -270,6 +301,8 @@ class App:
         _, error = self.guard(request)
         if error:
             return error
+        if self.public:
+            return fail(403, "Bản công khai không hiển thị nhật ký rà soát.")
         identity = request.param("id", "")
         if set(request.query) != {"id"} or not EVENT_ID.fullmatch(identity):
             raise ValueError("id")
