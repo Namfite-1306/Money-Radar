@@ -15,6 +15,10 @@ class SupabaseError(Exception):
         self.message = message
 
 
+class NotConfigured(SupabaseError):
+    """SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY missing or malformed: a deployment problem, not a bad request."""
+
+
 class _NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None

@@ -17,6 +17,18 @@ Mỗi mã không lặp cảnh báo cùng chiều trong 15 phút (`MONITOR_COOLDO
 
 Báo cáo cổ phiếu (`/api/stock-report`) chỉ đọc mẫu của đúng mã được hỏi qua `app.stock_monitor`, không dựng lại dashboard và không ghi gì vào cơ sở dữ liệu.
 
+**Lệnh Telegram.** Khi `collect_ssi.py` chạy, bot trả lời ba lệnh (menu lệnh được đăng ký tự động, hoặc chạy `python telegram_bot.py --register`):
+
+| Lệnh | Trả lời |
+|---|---|
+| `/start` | Giới thiệu, danh sách lệnh, bảng màu, trạng thái thông báo tự động |
+| `/theodoi` | Các mã trong danh mục theo dõi, sắp theo áp lực lớn nhất; `/theodoi HPG` xem chi tiết một mã |
+| `/thitruong` | Các mã có dòng tiền biến động toàn thị trường: nhóm áp lực mua và áp lực bán nổi bật |
+
+Telegram không đổi được màu chữ, nên màu nằm ở biểu tượng: 🟢 áp lực mua, 🔴 áp lực bán, 🟡 cân bằng, thanh 🟩🟥 theo tỷ trọng, ⭐ mã trong danh mục, 🔥 vượt ngưỡng cảnh báo, kèm chữ đậm và số in đơn cách. Bot chỉ trả lời đúng cuộc trò chuyện có `TELEGRAM_CHAT_ID` (số), chỉ đọc (không đổi danh mục, không gửi cảnh báo), bỏ qua lệnh cũ hơn 10 phút, và ghi rõ khi dữ liệu cũ hoặc ngoài giờ giao dịch. Xem trước nội dung không gửi gì: `python telegram_bot.py --preview thitruong`. Danh mục của `/theodoi` là danh mục đã lưu ở dashboard cục bộ; ngưỡng liệt kê của `/thitruong` nằm trong `config.py` (`MARKET_VIEW_*`).
+
+**Trang web luôn có phiên để xem.** Trang mở vào phiên mới nhất có dữ liệu nội phiên, không phải ngày chỉ có số liệu cuối ngày. Nếu chưa lưu hoặc chưa đọc được dữ liệu SSI (ví dụ bản Vercel chưa xuất bản, hoặc chưa cấu hình Supabase), trang tự hiện một phiên MÔ PHỎNG có biểu ngữ 🧪 và tiếp tục hỏi dữ liệu thật để tự chuyển khi có. Phiên mô phỏng của bản cloud nằm trong `cloud/demo_session.json.gz`, tạo bằng `python build_demo_payload.py` (chỉ dùng dữ liệu tổng hợp, không chứa dữ liệu cục bộ); chạy lại và commit khi cấu trúc dữ liệu của dashboard đổi.
+
 Dọn dữ liệu: `retention.py` chạy mỗi giờ ngoài giờ giao dịch, giữ `market_samples` 14 ngày lịch, cửa sổ tổng hợp `market_windows` 100 ngày (đủ cho đường cơ sở 60 phiên, khoảng 85 ngày lịch), khung trade/room/quote 14 ngày và khung thỏa thuận (`put`) 120 ngày (xem `KEEP_*` trong `config.py`). Trước khi xóa mẫu hết hạn, chương trình lưu các cửa sổ hợp lệ. Bằng chứng cảnh báo và kết quả đã tính không bị tác vụ dọn dữ liệu xóa. Tệp SQLite không tự co lại sau khi xóa; chạy `VACUUM` khi bộ thu đã dừng nếu cần thu hồi dung lượng.
 
 Monitor đọc tối đa 20 phút quan sát gần nhất của ngày đang chọn để xử lý theo chu kỳ. Mốc tham chiếu lấy độc lập từ tối đa 60 phiên trước của `market_windows`, cùng sàn/mã/mốc giờ; cần ít nhất 20 quan sát để tính thanh khoản tương đối. Không dùng phiên đang xem hoặc phiên tương lai làm nền. Kho cũ chưa tổng hợp có nhánh đọc mẫu lịch sử làm dự phòng, không ghi dữ liệu từ GET. Bảng hiển thị 100 mã có áp lực lớn nhất phù hợp tìm kiếm; có thể tìm bất kỳ mã nào có cửa sổ hợp lệ. Những mã không giao dịch hoặc thiếu chuỗi hợp lệ không bị biểu diễn thành áp lực bằng 0.

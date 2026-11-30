@@ -364,9 +364,10 @@ async def run(connect, keys, watchlist):
     detector = asyncio.create_task(detect_events())
     config = settings()
     telegram = asyncio.create_task(notify_live(config)) if config else None
+    commands = asyncio.create_task(answer_commands(config)) if config else None
     cloud = start_publisher()
     maintenance = asyncio.create_task(maintain())
-    tasks = [task for task in (daily, detector, telegram, cloud, maintenance) if task]
+    tasks = [task for task in (daily, detector, telegram, commands, cloud, maintenance) if task]
     try:
         return await collect(connect, keys, watchlist)
     finally:
@@ -411,6 +412,28 @@ async def detect_events():
             except (OSError, ValueError, TypeError, sqlite3.Error) as error:
                 logging.warning("Chưa cập nhật được hồ sơ %s (%s).", name, type(error).__name__)
         await asyncio.sleep(45)
+
+
+async def answer_commands(config):
+    """Answer /start, /theodoi and /thitruong from the authorised chat (long polling, read-only)."""
+    import telegram_bot
+    loop = asyncio.get_running_loop()
+    bot = telegram_bot.Bot(*config)
+    try:
+        await loop.run_in_executor(None, bot.register)
+    except (OSError, ValueError) as error:
+        logging.warning("Chưa đăng ký được menu lệnh Telegram (%s).", type(error).__name__)
+    delay = 5
+    while True:
+        try:
+            await loop.run_in_executor(None, bot.poll_once)
+            delay = 5
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:  # noqa: BLE001 - the command bot must never stop the collector
+            logging.warning("Bot lệnh Telegram gián đoạn (%s). Thử lại sau %s giây.", type(error).__name__, delay)
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 120)
 
 
 async def notify_live(config):

@@ -34,7 +34,7 @@ function renderPipeline() {
   }));
   const feed = p.feed ? observed(p.feed.at) : "Chưa có bản tin trạng thái";
   const lines = [
-    "Danh mục SSI đã lưu: " + Object.entries(p.catalog).map(([board, n]) => board + " " + count.format(n)).join(" · "),
+    "Danh mục SSI đã lưu: " + Object.entries(p.catalog || {}).map(([board, n]) => board + " " + count.format(n)).join(" · "),
     "Bản ghi cuối ngày mới nhất: " + (p.latest_daily ? dayLabel(p.latest_daily) : "Chưa có") + " · Bộ thu ghi trạng thái lúc " + feed,
     "Bộ phát hiện nền: " + (p.processor ? "lần chạy gần nhất " + observed(p.processor.at) : "chưa ghi nhận lần chạy") +
       ". Bộ thu khi chạy sẽ cập nhật hồ sơ mỗi 45 giây; dashboard cũng cập nhật khi tải dữ liệu.",

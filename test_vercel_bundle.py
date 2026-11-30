@@ -93,6 +93,9 @@ class VercelBundleTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8", "replace")[-800:])
             self.assertIn(b"ok", result.stdout)
 
+    def test_the_sample_session_ships_with_the_deployment(self):
+        self.assertIn("cloud/demo_session.json.gz", {p.as_posix() for p in uploaded()})
+
     def test_every_api_function_file_is_present_in_the_bundle(self):
         names = {p.as_posix() for p in uploaded()}
         for route in ("radar", "evaluation", "holdings", "event-audit", "event-review", "login", "logout", "web"):

@@ -127,6 +127,31 @@ class FreshCloneTests(unittest.TestCase):
         self.assertTrue(payload["events"])
 
 
+class OpenOnTheNewestSessionTests(unittest.TestCase):
+    """Opening the page picks the newest session that has intraday data, not a newer end-of-day-only date."""
+
+    def test_default_day_prefers_intraday_over_a_newer_end_of_day_only_date(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "open.sqlite3"
+            with database(path) as db:
+                save_catalog(db, "2026-11-16", {"HOSE": [{"symbol": "HPG", "stockType": "Stock"}]})
+                for i in range(9):
+                    at = (START + timedelta(minutes=i)).isoformat()
+                    db.execute("INSERT INTO market_samples VALUES (?,?,?,?,?,?,?,?,?,?)",
+                               (at, "HOSE", "HPG", at, "s", 25000.0 + i, (i + 1) * 1_000_000_000,
+                                (i + 1) * 600_000_000, (i + 1) * 200_000_000, 0))
+                db.execute("INSERT INTO daily_summaries VALUES ('2026-11-20','HOSE','HPG',1,1,1,'{}')")
+            with patch.object(app, "database", lambda: database(path)), patch.object(app, "DB", path),                     patch.object(app, "ssi", lambda: ([], "waiting", None)):
+                payload = app.dashboard("ssi", None)
+                explicit = app.dashboard("ssi", "2026-11-20")
+                with database(path) as db:
+                    self.assertEqual(app.known_day(db, None), "2026-11-16")
+        self.assertEqual(payload["day"], "2026-11-16")
+        self.assertTrue(payload["monitor"]["stocks"])
+        self.assertIn("2026-11-20", payload["days"])               # still selectable
+        self.assertEqual(explicit["day"], "2026-11-20")            # an explicit choice is respected
+
+
 class StockReportHttpTests(unittest.TestCase):
     def test_endpoint_validates_input_and_skips_the_dashboard(self):
         from test_events import HttpSecurityTests

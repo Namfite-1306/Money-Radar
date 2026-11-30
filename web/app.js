@@ -957,6 +957,33 @@ async function lookupHoldings(event) {
   }
 }
 
+// A session is worth showing when it has intraday windows or live per-symbol pressure.
+function hasSession(payload) {
+  return Boolean(payload && ((payload.rows && payload.rows.length) || (payload.monitor && payload.monitor.stocks && payload.monitor.stocks.length)));
+}
+
+async function fetchSample(reason) {
+  try {
+    const query = new URLSearchParams({source: "demo", scope: liveScope, exclude_noise: $("exclude-noise").checked ? "1" : "0"});
+    const response = await fetch("/api/radar?" + query);
+    if (!response.ok) return null;
+    const payload = await response.json();
+    return hasSession(payload) ? {payload, reason} : null;
+  } catch {
+    return null;
+  }
+}
+
+function showSampleNote(reason) {
+  const note = $("sample-note");
+  note.hidden = !reason;
+  if (!reason) return;
+  note.textContent = (reason === "unavailable"
+    ? "🧪 Chưa đọc được dữ liệu SSI (bộ thu chưa xuất bản hoặc máy chủ chưa cấu hình) nên đang hiển thị phiên MÔ PHỎNG để xem thử giao diện. "
+    : "🧪 Chưa có dữ liệu SSI nội phiên được lưu nên đang hiển thị phiên MÔ PHỎNG để xem thử giao diện. ")
+    + "Khi có dữ liệu thật, trang tự chuyển sang phiên thật.";
+}
+
 async function refresh(poll = false) {
   const version = ++requestVersion;
   const source = $("source").value;
@@ -970,10 +997,22 @@ async function refresh(poll = false) {
   try {
     const query = new URLSearchParams({source, day: requestedDay, scope: liveScope,
       exclude_noise: $("exclude-noise").checked ? "1" : "0"});
-    const response = await fetch("/api/radar?" + query);
-    if (!response.ok) throw new Error("HTTP " + response.status);
-    const next = await response.json();
+    let response = null, next = null, sample = "";
+    try {
+      response = await fetch("/api/radar?" + query);
+      next = response.ok ? await response.json() : null;
+    } catch {
+      next = null;
+    }
+    if (source === "ssi" && !hasSession(next)) {
+      // Never open on an empty dashboard: with no stored intraday session, show the sample session
+      // (clearly labelled) and keep asking for real data, so the page switches by itself once it exists.
+      const fallback = await fetchSample(next ? "empty" : "unavailable");
+      if (fallback) { next = fallback.payload; sample = fallback.reason; }
+    }
+    if (!next) throw new Error("HTTP " + (response ? response.status : "network"));
     if (version !== requestVersion) return;
+    showSampleNote(sample);
     const changed = data?.day !== next.day || data?.source !== next.source || data?.scope?.key !== next.scope.key;
     if (source === "ssi" && previewEnabled && !next.rows.length && preview?.scope.key !== next.scope.key) {
       const demo = await fetch("/api/radar?" + new URLSearchParams({source: "demo", scope: next.scope.key}));

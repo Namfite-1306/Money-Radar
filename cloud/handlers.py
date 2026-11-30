@@ -14,7 +14,8 @@ from urllib.parse import parse_qs
 
 from . import auth
 from .codec import unpack
-from .supabase import Supabase, SupabaseError
+from .demo import demo_payload
+from .supabase import NotConfigured, Supabase, SupabaseError
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -90,7 +91,10 @@ class App:
     @property
     def db(self):
         if self._db is None:
-            self._db = Supabase.from_env(self.env)
+            try:
+                self._db = Supabase.from_env(self.env)
+            except ValueError:
+                raise NotConfigured(503, "Supabase chưa được cấu hình.") from None
         return self._db
 
     # ---- helpers ---------------------------------------------------------------------
@@ -125,6 +129,9 @@ class App:
             return handler(request)
         except (ValueError, TypeError, KeyError):
             return fail(400, "Tham số hoặc dữ liệu không hợp lệ.")
+        except NotConfigured:
+            logging.error("Thiếu SUPABASE_URL hoặc SUPABASE_SERVICE_ROLE_KEY.")
+            return fail(503, "Máy chủ chưa cấu hình Supabase (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY).")
         except SupabaseError as error:
             logging.warning("Supabase: %s", error.status)
             return fail(503, "Dữ liệu tạm thời chưa sẵn sàng. Hãy thử lại.")
@@ -212,10 +219,25 @@ class App:
         flag = "true" if noise == "1" else "false"
         base = {"select": "payload_gz,day,updated_at", "source": "eq." + source, "scope": "eq." + scope,
                 "noise": "eq." + flag, "limit": "1"}
-        rows = self.db.select("radar_payloads", **dict(base, day="eq." + day)) if day else []
+        rows = []
+        try:
+            rows = self.db.select("radar_payloads", **dict(base, day="eq." + day)) if day else []
+            if not rows:
+                rows = self.db.select("radar_payloads", **dict(base, order="day.desc"))
+        except SupabaseError:
+            if source != "demo":
+                raise
+            logging.warning("Không đọc được bản mô phỏng đã xuất bản; dùng bản mô phỏng đi kèm.")
         if not rows:
-            rows = self.db.select("radar_payloads", **dict(base, order="day.desc"))
-        if not rows:
+            if source == "demo":
+                # Never leave the page empty: fall back to the sample session shipped with the deployment.
+                payload = demo_payload()
+                if payload is not None:
+                    payload["cloud"] = {"published_at": None, "public": self.public, "bundled": True}
+                    payload["csrf_token"] = "" if self.public else auth.csrf_token(self.settings, signature)
+                    if self.public:
+                        self.redact(payload)
+                    return self.pack(payload, request)
             return fail(404 if source == "demo" else 503,
                         "Chưa có dữ liệu được xuất bản. Hãy chạy bộ thu hoặc publish.py.")
         row = rows[0]

@@ -77,6 +77,14 @@ Cân nhắc trước khi để công khai: dữ liệu giao dịch từ SSI có 
 
 **Bật đăng nhập (một người dùng).** Đặt cả `RADAR_PASSWORD` và `RADAR_SESSION_SECRET` rồi deploy lại. Cookie ký HMAC (`HttpOnly`, `Secure`, `SameSite=Strict`, hiệu lực 12 giờ); ghi rà soát cần thêm token CSRF gắn với phiên. Không có giới hạn số lần thử ở phía máy chủ (serverless không có trạng thái), nên dùng mật khẩu dài. Đăng xuất: gọi `/api/logout`.
 
+## Trang luôn có phiên để xem
+
+Nếu bộ thu chưa xuất bản (hoặc `SUPABASE_URL`/`SUPABASE_SERVICE_ROLE_KEY` chưa đặt), trang mở bằng một phiên **mô phỏng** có biểu ngữ 🧪 thay vì dashboard trống; khi có dữ liệu thật, trang tự chuyển. Nếu thiếu biến Supabase, `/api/radar?source=ssi` trả 503 nêu rõ hai biến cần đặt (không còn báo nhầm "tham số không hợp lệ"). Phiên mô phỏng đi kèm bản deploy là `cloud/demo_session.json.gz`.
+
+## Lệnh Telegram
+
+Bot trả lời `/start`, `/theodoi`, `/thitruong` ngay trong `collect_ssi.py` (chạy ở máy bộ thu, không phải Vercel). Chạy `python telegram_bot.py --register` một lần để menu lệnh hiện ngay trong Telegram.
+
 ## 4. Vận hành hằng ngày
 
 - Máy bộ thu: chạy `scripts\install-tasks.ps1` (xem README) để bộ thu tự khởi động; `python health.py --notify` báo qua Telegram khi bộ thu ngừng.

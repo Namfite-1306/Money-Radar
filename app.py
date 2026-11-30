@@ -109,9 +109,13 @@ def dashboard(source, requested_day, scope="ALL", exclude_noise=False):
         with database() as connection:
             dates = {row[0] for row in connection.execute("SELECT DISTINCT day FROM daily_summaries")}
             dates.update(row[0] for row in connection.execute("SELECT DISTINCT day FROM index_daily"))
-            dates.update(row[0] for row in connection.execute("SELECT DISTINCT substr(at,1,10) FROM market_samples"))
+            sampled = {row[0] for row in connection.execute("SELECT DISTINCT substr(at,1,10) FROM market_samples")}
+            dates.update(sampled)
             days = sorted(dates | {row["day"] for row in rows}, reverse=True)
-            day = requested_day if requested_day in days else (days[0] if days else None)
+            # Open on the newest session that actually has intraday data. A day that only has end-of-day
+            # figures (or none yet, e.g. before the open) would otherwise show an empty dashboard.
+            live = sampled | {row["day"] for row in rows}
+            day = requested_day if requested_day in days else (max(live) if live else (days[0] if days else None))
             scopes, selected, members = market_view(connection, scope, day)
             if selected["key"] != scope:
                 raise ValueError("Unknown scope")
@@ -176,7 +180,7 @@ seed_cache = {}
 
 def known_day(connection, requested):
     """The requested session if any store has it, else the newest one; index lookups only, no scans."""
-    latest = ""
+    latest, live = "", ""
     for table, column in SESSION_TABLES:  # constant names, never user input
         if requested and connection.execute(
                 "SELECT 1 FROM {0} WHERE {1} >= ? AND {1} < ? LIMIT 1".format(table, column),
@@ -185,7 +189,9 @@ def known_day(connection, requested):
         top = connection.execute("SELECT MAX({}) FROM {}".format(column, table)).fetchone()[0]
         if top:
             latest = max(latest, top[:10])
-    return latest or None
+            if table in {"market_samples", "snapshots"}:
+                live = max(live, top[:10])
+    return live or latest or None
 
 
 def latest_window(windows):

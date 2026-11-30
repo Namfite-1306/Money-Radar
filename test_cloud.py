@@ -205,6 +205,49 @@ class PublicModeTests(unittest.TestCase):
         self.assertEqual(req(guarded, "radar", query="source=ssi").status, 401)
 
 
+class SampleSessionTests(unittest.TestCase):
+    """The page must never open empty: with nothing published, or no database at all, it shows a labelled sample."""
+
+    def test_sample_is_served_when_supabase_is_not_configured_and_ssi_is_a_clear_503(self):
+        app = App({})                                   # no Supabase env, no injected database
+        demo = req(app, "radar", query="source=demo")
+        data = body(demo)
+        self.assertEqual(demo.status, 200)
+        self.assertEqual((data["state"], data["source"]), ("demo", "demo"))
+        self.assertTrue(data["rows"] and data["monitor"]["stocks"] and data["events"])
+        self.assertTrue(data["cloud"]["bundled"])
+        live = req(app, "radar", query="source=ssi")
+        self.assertEqual(live.status, 503)
+        self.assertIn("SUPABASE_URL", body(live)["error"])      # not the misleading "bad parameter" 400
+
+    def test_sample_covers_a_supabase_outage_and_empty_tables_but_published_data_wins(self):
+        app, db, _ = make(env={})
+        self.assertTrue(body(req(app, "radar", query="source=demo"))["cloud"]["bundled"])
+        db.add(public_payload(), source="demo")
+        self.assertNotIn("bundled", body(req(app, "radar", query="source=demo"))["cloud"])
+        broken, broken_db, _ = make(env={})
+        broken_db.failure = SupabaseError(500, "down")
+        self.assertTrue(body(req(broken, "radar", query="source=demo"))["cloud"]["bundled"])
+        self.assertEqual(req(broken, "radar", query="source=ssi").status, 503)
+
+    def test_sample_holds_no_local_or_personal_data_and_has_the_shape_the_page_needs(self):
+        from cloud.demo import demo_payload
+        sample = demo_payload()
+        self.assertEqual(sample["monitor"]["preferences"]["symbols"], [])
+        self.assertFalse(sample["monitor"]["preferences"]["enabled"])
+        self.assertEqual(sample["csrf_token"], "")
+        self.assertIsNone(sample["pipeline"]["feed"])
+        self.assertIsInstance(sample["pipeline"]["catalog"], dict)   # the page iterates over it
+        for event in sample["events"]:
+            self.assertEqual(event["review"]["state"], "new")
+
+    def test_sample_keys_match_a_freshly_built_payload(self):
+        import build_demo_payload
+        from cloud.demo import demo_payload
+        self.assertEqual(set(demo_payload()), set(build_demo_payload.build()),
+                         "Run python build_demo_payload.py and commit cloud/demo_session.json.gz")
+
+
 class WebTests(unittest.TestCase):
     def test_index_redirects_to_login_and_private_assets_are_hidden(self):
         app, _, _ = make()
@@ -238,7 +281,10 @@ class RadarTests(unittest.TestCase):
         app, _, _ = make()
         _, cookie = login(app)
         self.assertEqual(req(app, "radar", query="source=ssi", cookie=cookie).status, 503)
-        self.assertEqual(req(app, "radar", query="source=demo", cookie=cookie).status, 404)
+        # nothing published for the simulation either: the bundled sample keeps the page from being empty
+        sample = req(app, "radar", query="source=demo", cookie=cookie)
+        self.assertEqual(sample.status, 200)
+        self.assertTrue(body(sample)["cloud"]["bundled"])
 
     def test_stale_publication_is_flagged_only_during_market_hours(self):
         old = "2026-11-09T02:50:00+00:00"
