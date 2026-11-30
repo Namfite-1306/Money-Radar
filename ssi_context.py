@@ -14,8 +14,6 @@ TOOLS = {
     "fundamental_list_financial_ratios": lambda s: {"symbol":s},
     "fundamental_list_income_summary": lambda s: {"symbol":s,"range":"1y"},
     "fundamental_list_cash_flow_summary": lambda s: {"symbol":s,"range":"1y"},
-    "marketdata_list_company_news": lambda s: {"symbol":s,"range":"1w","language":"VN","pageSize":10},
-    "research_get_ssi100_stock_recommendation": lambda s: {"symbol":s},
 }
 
 
@@ -98,9 +96,9 @@ def fetch_context(db, symbol):
         if pending:db.executemany("INSERT OR REPLACE INTO ssi_context VALUES (?,?,?,?)",pending)
         fetched=any(item["status"]=="fetched" for item in results)
         return {"status":"updated" if fetched else "source_error","results":results,"docs":DOCS,
-                "message":"Đã lấy bằng chứng SSI; xem từng nguồn và kỳ trước khi kết luận." if fetched else "SSI MCP chưa trả dữ liệu đọc được cho mã này. Không suy diễn thành không có tin."}
+                "message":"Đã lấy dữ liệu tài chính SSI; xem nguồn và kỳ báo cáo để đối chiếu." if fetched else "SSI MCP chưa trả dữ liệu tài chính đọc được cho mã này."}
     except HTTPError as error:
         return {"status":"requires_ssi_login" if error.code in (401,403) else "source_error",
                 "message":"SSI MCP chưa cho phép truy cập hoặc token đã hết hạn.","docs":DOCS}
     except (OSError, ValueError, KeyError, TypeError):
-        return {"status":"source_error","message":"Không đọc được SSI MCP. Không kết luận thiếu tin hoặc nguyên nhân khi truy vấn lỗi.","docs":DOCS}
+        return {"status":"source_error","message":"Không đọc được dữ liệu tài chính SSI MCP. Kiểm tra quyền truy cập rồi thử lại.","docs":DOCS}

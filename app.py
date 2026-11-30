@@ -18,7 +18,7 @@ from evaluation import cumulative
 import market_monitor
 from events import audit_for, build_events, init_store, persist_events, review_event, ReviewConflict
 
-from market_store import daily_view, in_scope, market_benchmarks, market_view, simulation_seeds
+from market_store import daily_view, in_scope, market_benchmarks, market_view
 from models import score_sessions
 from radar import DB, ROOT, VN, annotate, database, demo_snapshots, flow_windows, stored_snapshots
 
@@ -28,6 +28,7 @@ ASSETS = {
     "/events-ui.js": ("events-ui.js", "text/javascript"),
     "/session-guard.js": ("session-guard.js", "text/javascript"),
     "/monitor-ui.js": ("monitor-ui.js", "text/javascript"),
+    "/market-study.js": ("market-study.js", "text/javascript"),
     "/style.css": ("style.css", "text/css"),
 }
 MAX_BODY = 8192
@@ -40,7 +41,8 @@ WRITE_TOKEN = secrets.token_urlsafe(32)
 def pipeline_status(connection, source, rows, state):
     feed = connection.execute("SELECT state, at FROM feed WHERE id = 1").fetchone()
     counts = {board: n for board, n in connection.execute(
-        "SELECT board, COUNT(*) FROM securities WHERE stock_type = 'Stock' GROUP BY board")}
+        "SELECT board, COUNT(*) FROM securities WHERE stock_type = 'Stock' AND as_of="
+        "(SELECT as_of FROM market_sync WHERE name='catalog') GROUP BY board")}
     latest = connection.execute("SELECT MAX(day) FROM daily_summaries").fetchone()[0]
     processor = connection.execute("SELECT at, windows, events FROM workflow_runs WHERE name = 'events'").fetchone()
     return {"catalog": counts, "latest_daily": latest,
@@ -121,31 +123,23 @@ def dashboard(source, requested_day, scope="ALL", exclude_noise=False):
                            if in_scope(r, selected["key"], members)]
         session = [row for row in history if row["day"] == day]
     else:
-        with database() as connection:
-            reference = connection.execute("SELECT MAX(day) FROM index_daily").fetchone()[0]
-            scopes, selected, members = market_view(connection, scope, reference)
+        from offline_lab import demo_store, demo_days, demo_windows
+        with demo_store() as connection:
+            days = demo_days(connection)
+            day = requested_day if requested_day in days else days[0]
+            reference = day
+            scopes, selected, members = market_view(connection, scope, day)
             if selected["key"] != scope:
                 raise ValueError("Unknown scope")
-            benchmarks = market_benchmarks(connection, reference, scopes)
-            seeds = simulation_seeds(connection)
-        available = [dict(board=board, symbol=symbol) for board, symbol, *_ in seeds]
-        eligible = sum(in_scope(row, selected["key"], members) for row in available)
-        days, day, session = [], None, []
-        history = []
-        if eligible:
-            with lock:
-                simulation, days = simulation_history(seeds)
-                day = requested_day if requested_day in days else days[0]
-                rows = simulation_day(seeds, day)
-            history = [r.copy() for r in simulation if in_scope(r, selected["key"], members)]
+            benchmarks = []
+            history = annotate(flow_windows(stored_snapshots(connection)))
+            history = [r for r in history if r["day"] <= day and in_scope(r, scope, members)]
+            score_sessions(history)
             enrich(None, history, context, simulated=True)
-            scores = {(r["board"], r["symbol"], r["slot"]): r["ai"] for r in rows}
             session = [r for r in history if r["day"] == day]
-            for r in session:
-                r["ai"] = scores.get((r["board"], r["symbol"], r["slot"]))
-        state, last = "demo", None
-        daily = None
-        market_rows = market_monitor.simulated_windows(session)
+            market_rows = [r for r in demo_windows(connection, day) if in_scope(r, scope, members)]
+            monitor = market_monitor.view(connection, market_rows, day, source)
+        state, last, daily = "demo", None, None
     events = build_events(history, day, source, exclude_noise) if day else []
     main_benchmark = benchmarks[0] if benchmarks else None
     bench_ret = None
@@ -160,7 +154,7 @@ def dashboard(source, requested_day, scope="ALL", exclude_noise=False):
         init_store(connection)
         persist_events(connection, events)
         pipeline = pipeline_status(connection, source, session, state)
-        monitor = market_monitor.view(connection, market_rows, day, source)
+        if source == "ssi": monitor = market_monitor.view(connection, market_rows, day, source)
     return {
         "source": source, "day": day, "days": days, "rows": session,
         "state": state, "last": last, "scopes": scopes, "scope": selected, "daily": daily,
@@ -209,23 +203,17 @@ def stock_monitor(source, requested_day, symbol):
             day = known_day(connection, requested_day)
             windows = market_monitor.stored_windows(connection, datetime.now(VN), day, symbol) if day else []
     else:
-        with database() as connection:
-            marker = tuple(connection.execute("SELECT MAX(day), COUNT(*) FROM daily_summaries").fetchone())
-            if seed_cache.get("marker") != marker:
-                seed_cache.update(marker=marker, seeds=simulation_seeds(connection))
-            seeds = seed_cache["seeds"]
-        day, windows = None, []
-        if seeds:  # without seeds the simulator would fall back to unrelated synthetic symbols
-            with lock:
-                _, days = simulation_history(seeds)
-                day = requested_day if requested_day in days else (days[0] if days else None)
-                rows = simulation_day(seeds, day) if day else []
-            windows = market_monitor.simulated_windows([r for r in rows if r["symbol"] == symbol])
+        from offline_lab import demo_store, demo_days, demo_windows
+        with demo_store() as connection:
+            days = demo_days(connection)
+            day = requested_day if requested_day in days else days[0]
+            windows = demo_windows(connection, day, symbol)
     current = latest_window(windows)
     return {"source": source, "day": day, "stocks": [current] if current else []}
 
 
 evaluation_cache = {}
+readiness_cache = {}
 
 
 def evaluation_view(scope, last, top, exclude_noise):
@@ -333,6 +321,71 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(json.dumps(result, allow_nan=False, separators=(",", ":")).encode("utf-8"),
                        "application/json")
             return
+        if url.path == "/api/market-evaluation":
+            if set(query) - {"day", "board", "symbol", "source", "scope", "unit"}:
+                raise ValueError("Unknown parameter")
+            day = query.get("day", [None])[0] or None
+            board = query.get("board", [None])[0] or None
+            symbol = query.get("symbol", [None])[0] or None
+            source = query.get("source", ["ssi"])[0]
+            if source not in {"ssi", "demo"}:
+                raise ValueError("Invalid source")
+            if day:
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+                    raise ValueError("Invalid date")
+                date.fromisoformat(day)
+            if board is not None and board not in {"HOSE", "HNX", "UPCOM"}:
+                raise ValueError("Invalid board")
+            if symbol is not None and not re.fullmatch(r"[A-Z0-9]{1,12}", symbol):
+                raise ValueError("Invalid symbol")
+            scope = query.get("scope", ["ALL"])[0]
+            unit = query.get("unit", ["episode"])[0]
+            if unit not in {"episode", "window"}:
+                raise ValueError("Invalid unit")
+            from offline_lab import demo_store, demo_summary
+            with (demo_store() if source == "demo" else database()) as connection:
+                _, selected, members = market_view(connection, scope, day)
+                if selected["key"] != scope:
+                    raise ValueError("Unknown scope")
+            if source == "demo":
+                result = demo_summary(day, board, symbol, scope, members, unit)
+            else:
+                from market_events import summary
+                with database() as connection:
+                    result = summary(connection, day, board, symbol, scope=scope, members=members, unit=unit)
+            self.reply(json.dumps(result, allow_nan=False).encode(), "application/json")
+            return
+        if url.path == "/api/market-dossier":
+            identity = query.get("id", [""])[0]
+            source = query.get("source", ["ssi"])[0]
+            if set(query)-{"id","source"} or not re.fullmatch(r"[a-f0-9]{64}", identity) or source not in {"ssi","demo"}:
+                raise ValueError("Invalid dossier")
+            from offline_lab import demo_store
+            from market_events import dossier
+            with (demo_store() if source == "demo" else database()) as connection:
+                result = dossier(connection, identity, "synthetic" if source == "demo" else "ssi")
+            if result is None:
+                self.send_error(404)
+                return
+            result["source"] = source
+            self.reply(json.dumps(result, allow_nan=False).encode(), "application/json")
+            return
+        if url.path == "/api/readiness":
+            if set(query) - {"mode"}:
+                raise ValueError("Unknown parameter")
+            mode = query.get("mode", ["live"])[0]
+            if mode not in {"demo", "live"}:
+                raise ValueError("Invalid mode")
+            key = str(DB), mode
+            cached = readiness_cache.get(key)
+            if not cached or monotonic()-cached[0] > 20:
+                from preflight import inspect
+                result = inspect(db_path=DB, mode=mode, write_probe=False)
+                readiness_cache[key] = monotonic(), result
+            else:
+                result = cached[1]
+            self.reply(json.dumps(result, allow_nan=False).encode(), "application/json")
+            return
         if url.path == "/api/stock-report":
             if set(query)-{"symbol","day","source","explain"}:
                 raise ValueError("Unknown parameter")
@@ -345,8 +398,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Invalid date")
             if day: date.fromisoformat(day)
             monitor = stock_monitor(source, day, symbol)
-            with database() as connection:
-                report=market_monitor.stock_report(connection,symbol,monitor,query.get("explain")==["1"])
+            from offline_lab import demo_store
+            with (demo_store() if source == "demo" else database()) as connection:
+                report=market_monitor.stock_report(connection,symbol,monitor)
             self.reply(json.dumps(report,ensure_ascii=False,allow_nan=False).encode(),"application/json")
             return
         if url.path == "/api/holdings":

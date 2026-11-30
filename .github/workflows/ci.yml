@@ -19,6 +19,11 @@ jobs:
       - run: python -m unittest discover -p "test_*.py" -v
       - run: node --check web/app.js
       - run: node --check web/events-ui.js
+      - run: node --check web/monitor-ui.js
+      - run: node --check web/market-study.js
+      - run: node --test qa/test_monitor_facts.cjs
+      - run: python qa/check_ux_contract.py
+      - run: python portable_check.py --json data/portable-check.json
   lint:
     runs-on: ubuntu-latest
     steps:

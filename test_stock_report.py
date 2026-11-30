@@ -81,7 +81,7 @@ class StockReportTests(unittest.TestCase):
         with database(self.path) as db:
             report = monitor.stock_report(db, "HPG", result, True)
         self.assertIsNone(report["current"])
-        self.assertEqual(report["explanation"]["status"], "unconfirmed")
+        self.assertNotIn("explanation", report)
 
     def test_building_a_report_writes_nothing(self):
         before = self.tables()
@@ -91,17 +91,13 @@ class StockReportTests(unittest.TestCase):
         self.assertEqual(before["radar_events"], 0)
 
     def test_demo_report_filters_the_simulation_to_the_symbol(self):
-        rows = [dict(day="2026-10-20", board="HOSE", symbol=s, slot="14:30", price=25000, price_return=.001,
-                     value=1_000_000_000, buy_active=1000, sell_active=200, whale_val=0, observed=None,
-                     relative_value=None, history=0) for s in ("HPG", "FPT")]
-        with patch.object(app, "simulation_history", lambda seeds: ([], ["2026-10-20"])), \
-                patch.object(app, "simulation_day", lambda seeds, day: rows), \
-                patch.object(app, "simulation_seeds", lambda connection: (("HOSE", "HPG", 1, 1, 1, 25000),)):
-            result = app.stock_monitor("demo", None, "FPT")
-            self.assertEqual((result["day"], [r["symbol"] for r in result["stocks"]]), ("2026-10-20", ["FPT"]))
-        with patch.object(app, "simulation_seeds", lambda connection: ()):
-            app.seed_cache.clear()
-            self.assertEqual(app.stock_monitor("demo", None, "FPT"), {"source": "demo", "day": None, "stocks": []})
+        from offline_lab import DEMO_DAY, demo_store, demo_windows
+        result = app.stock_monitor("demo", None, "HPG")
+        with demo_store() as db:
+            expected = max(demo_windows(db, DEMO_DAY, "HPG"), key=lambda r:r["slot"])
+        self.assertEqual(result["day"], DEMO_DAY)
+        self.assertEqual(result["stocks"], [expected])
+        self.assertEqual(app.stock_monitor("demo", None, "NOPE")["stocks"], [])
 
     def test_query_plans_use_the_indexes(self):
         with database(self.path) as db:
@@ -114,6 +110,21 @@ class StockReportTests(unittest.TestCase):
                     "EXPLAIN QUERY PLAN SELECT 1 FROM {0} WHERE {1} >= ? AND {1} < ? LIMIT 1".format(table, column),
                     ("a", "b")))
                 self.assertIn("SEARCH", plan, table)
+
+
+class FreshCloneTests(unittest.TestCase):
+    def test_demo_dashboard_works_with_an_empty_database(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "fresh.sqlite3"
+            with patch.object(app, "database", lambda: database(path)), patch.object(app, "DB", path):
+                app.seed_cache.clear()
+                payload = app.dashboard("demo", None, "ALL")
+                app.seed_cache.clear()
+        self.assertEqual(payload["state"], "demo")
+        self.assertTrue(payload["rows"])
+        self.assertTrue(payload["monitor"]["stocks"])
+        self.assertEqual(len(payload["monitor"]["catalog"]),4)
+        self.assertTrue(payload["events"])
 
 
 class StockReportHttpTests(unittest.TestCase):

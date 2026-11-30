@@ -11,6 +11,7 @@
     { "source": "/app.js", "destination": "/api/web?f=app.js" },
     { "source": "/events-ui.js", "destination": "/api/web?f=events-ui.js" },
     { "source": "/monitor-ui.js", "destination": "/api/web?f=monitor-ui.js" },
+    { "source": "/market-study.js", "destination": "/api/web?f=market-study.js" },
     { "source": "/session-guard.js", "destination": "/api/web?f=session-guard.js" }
   ]
 }

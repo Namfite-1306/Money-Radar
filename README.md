@@ -1,5 +1,7 @@
 # Ra-đa dòng tiền khối ngoại
 
+Phạm vi đồ án: theo xác nhận của sinh viên ngày 29/11/2026, giảng viên đã chấp thuận sử dụng SSI API thay NEO API. Đánh giá bản này theo ngoại lệ đó; dữ liệu thị trường vẫn chỉ lấy từ SSI.
+
 Radar theo dõi áp lực mua/bán cổ phiếu trên HOSE, HNX và UPCoM, cảnh báo danh mục được chọn và đối chiếu dữ liệu doanh nghiệp từ SSI. Phần khối ngoại và các hồ sơ kiểm chứng cũ vẫn được giữ như lớp phân tích bổ sung.
 
 ## Chức năng cốt lõi mới: theo dõi cổ phiếu
@@ -15,29 +17,93 @@ Mỗi mã không lặp cảnh báo cùng chiều trong 15 phút (`MONITOR_COOLDO
 
 Báo cáo cổ phiếu (`/api/stock-report`) chỉ đọc mẫu của đúng mã được hỏi qua `app.stock_monitor`, không dựng lại dashboard và không ghi gì vào cơ sở dữ liệu.
 
-Dọn dữ liệu: `retention.py` chạy mỗi giờ ngoài giờ giao dịch, giữ `market_samples` 3 ngày, khung trade/room/quote 14 ngày và khung thỏa thuận (`put`) 120 ngày (xem `KEEP_*` trong `config.py`). Tệp SQLite không tự co lại sau khi xóa; chạy `VACUUM` khi bộ thu đã dừng nếu cần thu hồi dung lượng.
+Dọn dữ liệu: `retention.py` chạy mỗi giờ ngoài giờ giao dịch, giữ `market_samples` 14 ngày lịch, cửa sổ tổng hợp `market_windows` 100 ngày (đủ cho đường cơ sở 60 phiên, khoảng 85 ngày lịch), khung trade/room/quote 14 ngày và khung thỏa thuận (`put`) 120 ngày (xem `KEEP_*` trong `config.py`). Trước khi xóa mẫu hết hạn, chương trình lưu các cửa sổ hợp lệ. Bằng chứng cảnh báo và kết quả đã tính không bị tác vụ dọn dữ liệu xóa. Tệp SQLite không tự co lại sau khi xóa; chạy `VACUUM` khi bộ thu đã dừng nếu cần thu hồi dung lượng.
 
-Monitor đọc tối đa 20 phút quan sát gần nhất của ngày đang chọn để xử lý theo chu kỳ, raw history vẫn giữ trong SQLite. Bảng hiển thị 100 mã có áp lực lớn nhất phù hợp tìm kiếm; có thể tìm bất kỳ mã nào có cửa sổ hợp lệ. Những mã không giao dịch hoặc thiếu chuỗi hợp lệ không bị biểu diễn thành áp lực bằng 0.
+Monitor đọc tối đa 20 phút quan sát gần nhất của ngày đang chọn để xử lý theo chu kỳ. Mốc tham chiếu lấy độc lập từ tối đa 60 phiên trước của `market_windows`, cùng sàn/mã/mốc giờ; cần ít nhất 20 quan sát để tính thanh khoản tương đối. Không dùng phiên đang xem hoặc phiên tương lai làm nền. Kho cũ chưa tổng hợp có nhánh đọc mẫu lịch sử làm dự phòng, không ghi dữ liệu từ GET. Bảng hiển thị 100 mã có áp lực lớn nhất phù hợp tìm kiếm; có thể tìm bất kỳ mã nào có cửa sổ hợp lệ. Những mã không giao dịch hoặc thiếu chuỗi hợp lệ không bị biểu diễn thành áp lực bằng 0.
 
-**Báo cáo và nguyên nhân:** chọn mã và bật yêu cầu kiểm tra nguyên nhân. Báo cáo tách (a) giá/thanh khoản/áp lực quan sát, (b) P/E/P/B có thể đổi do giá và EPS/BVPS, (c) doanh thu/lợi nhuận/nợ/CFO theo báo cáo doanh nghiệp. Có dữ liệu SSI đúng nhãn kỳ thì trình bày số và so sánh cùng kỳ năm trước; chỉ nhận diện rủi ro lợi nhuận dương/CFO âm nếu cùng kỳ và không có số mâu thuẫn. Chưa xác minh đơn vị, loại doanh nghiệp và ngày công bố thì không tự tính lại định giá. Chưa đủ dữ liệu thì chưa có khuyến nghị mua/bán.
+### Hồ sơ và kiểm chứng áp lực toàn thị trường
 
-FastConnect v3 hiện tích hợp giá/giao dịch; BCTC, tin, lãi suất và SSI Research là khả năng của **SSI MCP**, cần đăng nhập tài khoản SSI riêng: [kết nối](https://mcp.ssi.com.vn/docs/en/ket-noi/), [các tool](https://mcp.ssi.com.vn/docs/en/huong-dan-tool/). Nút Lấy BCTC và tin gọi adapter `ssi_context.py` có danh sách chỉ cho phép 5 tool đọc. Adapter nhận `SSI_MCP_ACCESS_TOKEN` hợp lệ đã cấp qua OAuth; **chưa có luồng đăng nhập/refresh token tự động trong ứng dụng**. Không dùng API secret FastConnect làm token MCP. Khi chưa có quyền, nút trả hướng dẫn; không lấy dữ liệu từ nguồn khác. Chuẩn hóa chỉ nhận JSON và tên trường/nhãn kỳ nhận diện được; cấu trúc chưa nhận diện vẫn nằm trong bằng chứng nguồn, không biến thành nhận định.
+`market_events.py` lưu riêng luồng mới, phiên bản `market-pressure-2`. Bộ thu cập nhật lịch sử và hồ sơ mỗi 45 giây, độc lập với dashboard và bật/tắt Telegram. Trước khi gửi Telegram cũng lưu bằng chứng của các cửa sổ được gửi. Mỗi hồ sơ đóng băng mã/sàn/giờ, áp lực, giá, độ phủ, ngưỡng, phiên bản và thời điểm phát hiện; phát lại không tạo trùng. Cửa sổ phát hiện muộn hơn 5 phút được đánh dấu hồi cứu, không coi là cảnh báo đã gửi trực tiếp.
 
-Tin chỉ được gọi là bối cảnh trước sự kiện khi có thời điểm SSI rõ ràng trong 24h trước cửa sổ. Tin công bố sau, không rõ giờ hoặc quá cũ có nhãn riêng. Trùng thời gian không đủ xác nhận nguyên nhân. Không có tin/không đọc được tin thì để chưa xác định, còn lãi suất/chính sách/CFO chỉ là danh mục cần kiểm tra, không phải lý do bịa thay thế. Giá mô phỏng không được gán tin/BCTC thật làm nguyên nhân.
+Đánh giá phản ứng giá sau 15 phút, cuối phiên và T+3 có trạng thái `pending`, `ready`, `missing_price`, `calendar_unknown`, `not_applicable` (ngoài khung giao dịch phù hợp). Đối chứng cùng mã/mốc ở các phiên trước, không vượt bộ ngưỡng đã đóng băng và đủ độ phủ; chỉ dùng kết quả đã đến hạn trước mốc tín hiệu. Báo cáo có số mẫu, lợi suất theo chiều tín hiệu và phần vượt đối chứng; khoảng tin cậy lấy mẫu lại theo phiên từ 5 ngày có kết quả. Các cửa sổ chồng lấn không phải giao dịch độc lập; giá chưa điều chỉnh và chưa trừ phí. Đây không phải lợi nhuận chiến lược. Kết quả `ready` được lưu lại, không mất khi dọn mẫu gốc.
+
+Chạy offline: `python market_events.py --rebuild --json data/market-evaluation.json`. Lệnh chỉ dùng SSI đã lưu, không gọi mạng/Telegram. Xem API cục bộ `GET /api/market-evaluation` (lọc tùy chọn `day=YYYY-MM-DD`, `board=HOSE|HNX|UPCOM`, `symbol=HPG`). API chỉ đọc hồ sơ, không tự phát hiện hoặc gửi tin. Các chức năng xuất bản cloud cũ chưa xuất bản bảng hồ sơ thị trường mới.
+
+`trading_calendar.py` phân biệt phiên mở, ngày nghỉ có nguồn và ngày chưa xác định. Dữ liệu SSI thực sự quan sát được xác nhận phiên mở; cuối tuần là ngày nghỉ mặc định. Ngày làm việc vắng dữ liệu không tự thành ngày nghỉ. Lịch bổ sung có nguồn nằm ở `trading_sessions`; mâu thuẫn với giao dịch SSI được coi là chưa xác định. Không có lịch đủ tin cậy thì T+3 để trống, kể cả luồng khối ngoại cũ. Không giả định ngày 24/11/2026 nghỉ giao dịch chỉ vì SSI thiếu dữ liệu.
+
+**Báo cáo giao dịch và tài chính:** đối chiếu áp lực tick rule, giá và độ phủ với BCTC SSI đã lưu. Tạm gỡ tin tức, nghiên cứu khuyến nghị và giải thích nguyên nhân biến động. Thiếu số liệu hoặc chưa xác minh đơn vị, nhãn kỳ và ngày công bố thì để trống; chưa đưa ra khuyến nghị mua/bán.
+
+FastConnect v3 cung cấp giá/giao dịch trong ứng dụng. Nút Lấy BCTC từ SSI MCP chỉ cho phép 3 tool tài chính: financial ratios, income summary và cash flow summary. Adapter nhận `SSI_MCP_ACCESS_TOKEN` OAuth riêng; chưa có đăng nhập/refresh tự động. FastConnect key/secret không thay thế token MCP. Chưa có quyền thì trả hướng dẫn, không lấy nguồn khác. Tin đã lưu từ phiên bản cũ không được trả trong báo cáo.
+
+**Kiểm chứng theo đợt:** gom cửa sổ cùng chiều, ngắt khi đảo chiều hoặc cách quá 5 phút; ngưỡng/phiên bản khác tạo nhóm riêng. Mặc định lấy cửa sổ đầu, không chọn đỉnh hồi cứu. Có thể đổi sang từng cửa sổ để kiểm tra, nhưng chúng chồng lấn. Bảng phân biệt cửa sổ, đợt và thông báo gửi thành công; dùng cùng bộ lọc sàn/rổ chỉ số phía trên. Thành phần chỉ số phụ thuộc SSI đã lưu, không tự suy ra thành phần lịch sử thiếu dữ liệu. Mở hồ sơ để xem bằng chứng và ngưỡng gốc, kết quả 15 phút/cuối phiên/T+3.
+
+**Mô phỏng thống nhất:** bốn mã SSI/HPG/PVS/ACV trong database tạm dùng chung cho theo dõi, báo cáo và kiểm chứng. Nhóm VN30/HNX30 mô phỏng chỉ minh họa bộ lọc, không phải thành phần thật. Kịch bản cố định 20/10/2025 với 20 phiên nền; chọn ngày khác không chuyển bất thường sang ngày mới. Không gửi Telegram hay đưa sự kiện giả vào bảng cảnh báo SSI.
+
+**Đánh giá lại có lưu vết:** `python market_events.py --reevaluate --json data/market-evaluation.json` tính lại từ kho đã lưu. Giá trị cũ vào `market_outcome_audit`; bằng chứng và ngưỡng giữ nguyên. Giá chưa điều chỉnh quyền cổ đông và chưa trừ phí, không phải lợi nhuận chiến lược hay total return.
+
+**Chất lượng SSI:** `python market_quality.py data/trials/2026-11-20_2026-11-27/report.json --apply` nhập cờ từ báo cáo thử đã có, không gọi mạng. Không ghi đè giá/value giữa hai endpoint. Lệch close chặn đánh giá cuối phiên/T+3 qua ngày bị ảnh hưởng; khác value/volume cần đối chiếu định nghĩa. Chỉ gỡ cờ sau khi xác minh nguồn, không tự xóa khi một lần tải thiếu dữ liệu.
 
 API mới cục bộ: `POST /api/monitor-preferences` (CSRF, phiên bản), `GET /api/stock-report`, `POST /api/ssi-context` (CSRF). Payload `/api/radar` có thêm `monitor`, được publisher gửi lên cloud cùng dữ liệu cũ. Bản cloud hiện đọc monitor; chỉnh danh mục và truy vấn báo cáo/MCP mới thực hiện ở máy bộ thu, chưa có RPC cloud tương ứng. Các hồ sơ ngoại/review cloud cũ vẫn hoạt động.
 
 Kiểm thử bổ sung: `python -m unittest test_monitor -v` (mock Telegram/MCP, không gửi thật).
 
-## Chạy thử
+## Chạy thử (sau khi clone)
 
-Cần Python 3.8 trở lên (nên dùng 3.11+, vì 3.8 đã hết hỗ trợ bảo mật; bộ kiểm thử đã chạy được trên 3.14). Mở PowerShell tại thư mục này và chạy:
+Cần Python 3.8 trở lên (nên dùng 3.11+, vì 3.8 đã hết hỗ trợ bảo mật; bộ kiểm thử đã chạy được trên 3.14). Chạy được trên Windows, Linux và macOS; lệnh `python` có thể là `python3` trên Linux/macOS.
 
-```powershell
+```bash
+git clone <địa chỉ kho của bạn>
+cd <thư mục vừa clone>
 python app.py
 ```
 
-Mở [dashboard cục bộ](http://127.0.0.1:8765). Nếu cổng đang được dùng, chạy `python app.py --port 8766` và mở cổng tương ứng. Chế độ mô phỏng có 36 phiên tạo bằng seed cố định; số mã và số quan sát phụ thuộc đầu vào SSI đủ điều kiện. Chọn ngày, thời điểm hoặc ô trên bản đồ nhiệt, phát lại phiên và chuyển giữa quy tắc thống kê với Isolation Forest. Ngày 20/10/2025 là phiên mô phỏng cuối cùng.
+Mở [dashboard cục bộ](http://127.0.0.1:8765). Không cần cài thư viện, tài khoản SSI hay tệp `.env` để xem thử: dashboard chỉ dùng thư viện chuẩn và tự tạo thư mục `data/` khi cần. Nếu cổng đang được dùng, chạy `python app.py --port 8766`.
+
+Khi chưa có dữ liệu SSI, nguồn **Mô phỏng** dùng chuỗi tổng hợp cố định có sẵn trong mã (12 mã HOSE, 36 phiên, phiên cuối là 20/10/2025). Dữ liệu này chỉ để minh họa giao diện, không phải thị trường thật. Khi đã lưu dữ liệu cuối ngày SSI, mô phỏng dùng thanh khoản và dòng tiền của các mã SSI đủ điều kiện. Chọn ngày, thời điểm hoặc ô trên bản đồ nhiệt, phát lại phiên và chuyển giữa quy tắc thống kê với Isolation Forest.
+
+Để dùng dữ liệu thật: `cp .env.example .env` (Windows: `Copy-Item .env.example .env`), điền khóa SSI, rồi `python -m pip install -r requirements.txt` và `python collect_ssi.py` (xem mục Thu dữ liệu SSI). Lập lịch tự khởi động: `scripts/install-tasks.ps1` chỉ dành cho Windows; trên Linux/macOS dùng systemd hoặc cron để chạy `python collect_ssi.py` lúc 08:40 các ngày trong tuần và `python health.py --notify` mỗi 5 phút trong giờ giao dịch.
+
+Đóng góp mã: `python -m pip install -r requirements-dev.txt`, rồi chạy `ruff check .` và `python -m unittest discover -p "test_*.py"` trước khi push. CI còn kiểm tra JavaScript, hợp đồng UX và bản sao sạch theo các lệnh dưới đây.
+
+### Chuẩn bị và kiểm tra khi chưa có phiên thật
+
+- `python preflight.py --mode demo`: kiểm tra chạy thử không cần API key. `python preflight.py --mode live --json data/preflight.json`: kiểm tra cấu hình SSI, thư viện, quyền ghi, SQLite, danh mục và cấu hình thông báo. Không xác thực qua mạng, không gửi thử Telegram; báo cáo không chứa giá trị khóa. Ngoài giờ và nghỉ trưa có trạng thái riêng, không được hiểu là đã kiểm chứng kết nối trực tiếp.
+- `python offline_lab.py --symbols 1500 --json data/offline-lab-report.json`: dựng 21 phiên trong database tạm, chạy bản tin giao dịch qua `Feed`, lưu cửa sổ/hồ sơ, kiểm tra mua, bán, đảo chiều, mua nhưng giá gần như đi ngang và kết quả đến hạn. Phần tải lớn dùng 31.500 tick, 5% mã có giao dịch lớn và 10 lượt ghi đồng thời; báo thời gian, bộ nhớ Python, số hồ sơ và giới hạn 500 hồ sơ đánh giá mỗi lượt. Đây là phép đo trên máy đang chạy, không cam kết thông lượng thị trường thật.
+- `python -m unittest test_offline_hardening -v`: tiêm lỗi bản tin trùng/sai thứ tự, ngắt luồng, kết nối lại, xác thực hết hiệu lực, gửi Telegram lỗi rồi thử lại và sửa lịch phiên. Dịch vụ ngoài đều dùng mock.
+- `python portable_check.py --json data/portable-check.json`: thử bản sao mã nguồn sạch trong thư mục tạm, bỏ `.env`, dữ liệu và site-packages; mở server localhost, thử dashboard/bảng kiểm chứng mô phỏng, preflight và sao lưu-khôi phục SQLite. Không sửa database chính. CI chạy phép kiểm tra này trên Windows/Linux.
+
+Trong **Đánh giá cảnh báo**, bảng **Kiểm chứng áp lực toàn thị trường** hiển thị cửa sổ 5 phút riêng với các bảng dòng tiền ngoại cơ sở 15 phút. Có bộ lọc sàn riêng và tùy chọn chỉ phiên đang chọn; bộ lọc rổ chỉ số chung không áp dụng bảng mới. SSI không có hồ sơ thì hiển thị thiếu dữ liệu, không hiển thị lợi suất bằng 0. Chọn **Dữ liệu mô phỏng** để xem các kịch bản tích hợp: chúng dùng database tạm và nguồn `synthetic`, không ghi thành cảnh báo SSI, không gửi Telegram. Khi đổi bộ lọc hoặc API lỗi, kết quả cũ bị ẩn; phản hồi chậm không ghi đè lựa chọn mới. Bản cloud thông báo rõ phần kiểm chứng mới chưa được xuất bản.
+
+Ở nguồn mô phỏng, thao tác sửa/lưu/bật danh mục SSI bị khóa để không vô tình thay đổi thông báo thật. Bản sao sạch vẫn có danh mục mô phỏng tích hợp để chọn mã lập báo cáo, không cần đồng bộ danh mục SSI trước. Danh mục vận hành thật chỉ lấy bản SSI mới nhất, không cộng lại mã đã đổi sàn từ các bản cũ.
+
+### Đối chiếu UX/UI với Mục 6 của đề bài
+
+| Yêu cầu tối thiểu | Vị trí và cách đáp ứng |
+| --- | --- |
+| Tên sản phẩm, mục tiêu và đối tượng | Tên Ra-đa dòng tiền, mô tả dành cho nhà đầu tư cá nhân trên màn hình theo dõi. |
+| Lần cập nhật và kết nối | Nhãn nguồn, trạng thái vận hành, giờ mẫu nội ngày và giờ lấy dữ liệu cuối ngày. Không dùng giờ tải trang thay giờ nguồn. |
+| Ít nhất 3 kết quả tổng hợp | Màn hình theo dõi có số mã đủ cửa sổ, số mã vượt ngưỡng mua và bán; danh mục SSI đã lưu là thông tin bổ sung. Không có mẫu thì kết quả chưa tính là —. |
+| Ít nhất 2 dạng trực quan hóa | Bảng xếp hạng, bản đồ nhiệt và chuỗi thời gian trong các màn hình phân tích; mô phỏng cho phép trình diễn khi chưa có dữ liệu nội ngày thật. |
+| Chọn mã/chỉ số/thời gian | Bộ lọc mã, sàn/rổ chỉ số, phiên và khung thời gian. Bảng kiểm chứng thị trường ghi rõ bộ lọc sàn độc lập. |
+| Phân tích/cảnh báo/giải thích | Bảng áp lực, hồ sơ cảnh báo, kết quả sau cảnh báo và báo cáo nguồn SSI; không khẳng định nguyên nhân khi chưa có bằng chứng. |
+| Phương pháp và giới hạn | Chi tiết cách tính tick rule, tỷ trọng, độ phủ, ngưỡng, cỡ mẫu, khoảng tin cậy và nhãn nghiên cứu học thuật. Không cộng tiền của các mốc khác nhau thành tổng thị trường. |
+| Trạng thái rỗng/mất kết nối/lỗi | Thông báo và hướng xử lý riêng; phản hồi chậm không ghi đè bộ lọc mới, bản nháp mới không bị phản hồi lưu cũ thay thế. |
+
+Ngày giao dịch và thời điểm lấy dữ liệu là hai trường khác nhau. Các lần đồng bộ mới lưu `daily_fetched_at:<ngày>` trong `market_sync`, chuẩn hóa UTC+7; đây là giờ lấy gần nhất trong toàn kho của phiên, không khẳng định mọi mã đều cập nhật cùng lúc. Dữ liệu cũ chưa có metadata giữ `fetched_at=null` và giao diện ghi rõ chưa lưu giờ lấy. Mẫu nội ngày ưu tiên thời điểm quan sát thực tế.
+
+Nếu còn phản hồi SSI gốc của đợt thử, dùng `python trial_ssi.py --restore-fetch-times data/trials/2026-11-20_2026-11-27` để khôi phục giờ lấy đã lưu trong cache. Lệnh không xác thực/gọi API, không sửa giá hay tạo lại giao dịch; chỉ gắn metadata cho bản ghi đã có trong database.
+
+Kiểm tra không cần trình duyệt: `node --test qa/test_monitor_facts.cjs` (tổng hợp, dữ liệu thiếu, phản hồi lưu chậm, nháp đang sửa và khoảng tin cậy), `python -m unittest test_ux_contract -v` (nguồn gốc thời gian cập nhật), `python qa/check_ux_contract.py` (ID, tệp script và tương phản của token). Các kiểm tra này không thay thế kiểm tra hiển thị trên trình duyệt/thiết bị thực sau mỗi đợt sửa giao diện.
+
+Trên Windows có thể chạy `powershell -ExecutionPolicy Bypass -File scripts/run-demo.ps1`, rồi mở địa chỉ in trên màn hình có `?source=demo`. Lệnh chỉ mở server dashboard. Khi nộp, đưa đầy đủ các tệp mã nguồn, `web/`, thư viện khai báo và hướng dẫn; không kèm `.env`, `.venv` hoặc database cá nhân.
+
+`python package_demo.py` tạo ZIP mã nguồn bằng danh sách tệp cho phép, kèm manifest SHA-256; không đưa khóa, dữ liệu cục bộ, log hay browser profile vào gói, không ghi đè ZIP đã tồn tại. Có thể kiểm tra đúng gói vừa tạo bằng `python portable_check.py --archive duong-dan-goi.zip --json data/package-check.json`. Gói chỉ tạo ở máy cục bộ, không tự tải lên GitHub hoặc dịch vụ khác.
+
+### Sao lưu và lịch phiên có nguồn
+
+`python backup_db.py` dùng backup API của SQLite, đọc cả dữ liệu đã commit trong WAL, kiểm tra toàn vẹn và không ghi đè tệp đích có sẵn. Có thể chỉ định `--source` và `--output`. Bản sao lưu ở `data/backups/` không đưa vào Git; khôi phục cần dừng tiến trình dùng database và kiểm tra bản sao trước. Phép thử khôi phục tự động chỉ thao tác database tạm.
+
+Lịch bổ sung là tệp JSON gồm các bản ghi có đúng `board`, `day` (`YYYY-MM-DD`), `status` (`open`/`closed`) và `source` (URL HTTPS SSI). Dùng `python trading_calendar.py lich.json` để xem trước; chỉ thêm `--apply` sau khi người vận hành đã đọc và xác nhận nội dung nguồn. Sửa lịch đã có cần `--replace`. Công cụ kiểm tra tên miền, không tự xác minh nội dung thông báo; từ chối đóng một phiên đã có giao dịch SSI. Mọi sửa đổi có nhật ký; kết quả T+3 bị ảnh hưởng được đánh dấu đánh giá lại, giá trị cũ giữ trong `market_outcome_audit`. Không tự nhập ngày nghỉ 24/11/2026 khi chưa có nguồn xác nhận.
 
 ## Hồ sơ sự kiện và workflow
 
@@ -51,7 +117,7 @@ Bộ thu `collect_ssi.py` xử lý và lưu sự kiện mỗi 45 giây trong tá
 
 SQLite có các bảng `radar_events`, `event_evidence_versions`, `event_reviews`, `event_audit`, `workflow_runs`. ID sự kiện phân biệt nguồn SSI/mô phỏng và ngày/sàn/mã/giờ/phiên bản thuật toán. Lưu mọi phiên bản bằng chứng đã quan sát và liên kết kết luận với fingerprint bằng chứng. Đây là nhật ký cục bộ, không phải nhật ký chống sửa bởi quản trị viên máy. Sao lưu SQLite bằng backup API của SQLite khi tiến trình đang chạy; file dữ liệu và khóa trong `.env` đều được loại trừ Git.
 
-Kết quả sau sự kiện là biến động giá từ giá tại mốc phát hiện, không phải lợi nhuận chiến lược bán khống/mua thực tế. Đối chứng dùng cùng mã/giờ của các phiên trước đã có kết quả trước ngày phát hiện, không có cờ ngưỡng lịch sử/ngưỡng mạnh và không có điểm AI vượt ngưỡng nếu đã được chấm. Có cỡ mẫu cho từng mốc; thiếu giá hoặc mẫu hiển thị —. T+3 dựa trên lịch phiên có trong kho, giá chưa điều chỉnh và chưa trừ phí. Bộ lọc ETF/thỏa thuận là đánh giá hồi cứu: nhãn thỏa thuận theo ngày có thể chưa biết tại lúc cảnh báo. Danh mục quỹ và lịch ETF do người vận hành nhập có nguồn; chưa được thu thập hay kiểm chứng tự động. Không quy giao dịch khối ngoại cho một tổ chức cụ thể.
+Kết quả sau sự kiện là biến động giá từ giá tại mốc phát hiện, không phải lợi nhuận chiến lược bán khống/mua thực tế. Đối chứng dùng cùng mã/giờ của các phiên trước đã có kết quả trước ngày phát hiện, không có cờ ngưỡng lịch sử/ngưỡng mạnh và không có điểm AI vượt ngưỡng nếu đã được chấm. Có cỡ mẫu cho từng mốc; thiếu giá hoặc mẫu hiển thị —. T+3 cần chuỗi phiên được xác nhận, không bỏ qua ngày làm việc thiếu dữ liệu; giá chưa điều chỉnh và chưa trừ phí. Bộ lọc ETF/thỏa thuận là đánh giá hồi cứu: nhãn thỏa thuận theo ngày có thể chưa biết tại lúc cảnh báo. Danh mục quỹ và lịch ETF do người vận hành nhập có nguồn; chưa được thu thập hay kiểm chứng tự động. Không quy giao dịch khối ngoại cho một tổ chức cụ thể.
 
 ## Triển khai lên Vercel và Supabase
 
@@ -68,6 +134,10 @@ Các bản ghi cuối ngày có mua/bán ngoại vượt tổng khớp và thỏ
 Kiểm thử: `python -m unittest discover -p "test_*.py" -v`; kiểm tra cú pháp bằng `node --check web/app.js` và `node --check web/events-ui.js`. Bộ kiểm thử bao gồm ranh giới HTTP, CSRF, xung đột phiên bản, lưu nhật ký/bằng chứng, phát hiện nền độc lập dashboard, dữ liệu cần đối chiếu và đối chứng tránh thông tin tương lai. Không gửi Telegram hay gọi SSI thật khi chạy các kiểm thử này.
 
 ## Thu dữ liệu SSI
+
+Thử nghiệm lịch sử: `python trial_ssi.py --start 2026-11-20 --end 2026-11-27` lấy tổng hợp cuối ngày của toàn bộ cổ phiếu trong danh mục hiện tại, các chỉ số và thử nến 1 phút cho SSI/PVS/ACV. Công cụ sao lưu SQLite trước khi nhập, lưu phản hồi nguồn và báo cáo độ phủ trong `data/trials/`; có thể chạy lại để tiếp tục từ phản hồi đã lưu. Ngày không có bản ghi không được coi là thanh khoản bằng 0 hay tự xác định là ngày nghỉ. Nến lịch sử không được biến thành tick giao dịch, mẫu áp lực hoặc cảnh báo thật. Công cụ không khởi động bộ thu, Telegram hoặc publisher cloud.
+
+Đối chiếu offline sau khi tải: `python trial_audit.py data/trials/2026-11-20_2026-11-27`. Lệnh kiểm tra dữ liệu dashboard theo phiên/sàn/rổ chỉ số, loại nến trùng, tách giá trị mâu thuẫn cùng thời điểm và so sánh giá/khối lượng/giá trị khớp với tổng hợp ngày. Không tự sửa dữ liệu nguồn để làm cho hai API khớp nhau.
 
 Điền `SSI_API_KEY` và `SSI_API_SECRET` trong `.env` theo mẫu `.env.example`. `RADAR_SYMBOLS=ALL` thu các mã có loại `Stock` trong danh mục SSI của cả ba sàn. Có thể thay `ALL` bằng danh sách mã cách nhau bằng dấu phẩy, ví dụ `HPG,PVS,ACV`.
 

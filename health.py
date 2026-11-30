@@ -57,8 +57,10 @@ def read(connection):
     stamps = [connection.execute("SELECT MAX(at) FROM " + table).fetchone()[0]
               for table in ("snapshots", "market_samples") if table in tables]
     snapshot = max((stamp for stamp in stamps if stamp), default=None)
-    events = connection.execute("SELECT at FROM workflow_runs WHERE name = 'events'").fetchone() if "workflow_runs" in tables else None
-    return (tuple(feed) if feed else None), snapshot, (events[0] if events else None)
+    workers = dict(connection.execute("SELECT name,at FROM workflow_runs WHERE name IN ('events','market_events')")) if "workflow_runs" in tables else {}
+    # Both detectors are required after the upgrade; a fresh foreign worker cannot hide a stalled market worker.
+    events = min(workers.values()) if set(workers) == {"events", "market_events"} else None
+    return (tuple(feed) if feed else None), snapshot, events
 
 
 def should_notify(connection, now):

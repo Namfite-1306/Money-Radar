@@ -11,7 +11,7 @@ SSI WebSocket → collect_ssi.py ──► SQLite (nơi tính toán)
 
 ## 1. Telegram (làm ngay, không cần cloud)
 
-1. Mở Telegram, tìm `@radarmoneyf_bot` và nhắn `/start` (nếu muốn nhận trong nhóm: thêm bot vào nhóm rồi nhắn một tin).
+1. Mở Telegram, tìm bot của bạn (tạo bằng @BotFather, token điền vào `TELEGRAM_BOT_TOKEN`) và nhắn `/start` (nếu muốn nhận trong nhóm: thêm bot vào nhóm rồi nhắn một tin).
 2. Chạy:
 
 ```powershell

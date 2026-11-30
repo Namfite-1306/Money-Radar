@@ -8,6 +8,7 @@
   <script src="/session-guard.js"></script>
   <script src="/events-ui.js" defer></script>
   <script src="/monitor-ui.js" defer></script>
+  <script src="/market-study.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -42,7 +43,7 @@
     <div class="intro">
       <div>
         <h1 id="view-title">Theo dõi dòng tiền cổ phiếu</h1>
-        <p id="view-description">Áp lực giao dịch toàn thị trường, danh mục cảnh báo và báo cáo doanh nghiệp từ SSI.</p>
+        <p id="view-description">Dành cho nhà đầu tư cá nhân: theo dõi áp lực giao dịch, danh mục cảnh báo và báo cáo doanh nghiệp từ SSI.</p>
       </div>
       <span id="freshness" class="freshness">Giờ Việt Nam · UTC+7</span>
     </div>
@@ -56,9 +57,33 @@
 
     <section id="view-monitor" class="dashboard-view">
       <p class="view-note" id="monitor-definition"></p>
+      <section class="panel readiness-panel" aria-labelledby="readiness-heading">
+        <div class="panel-heading"><h2 id="readiness-heading">Trạng thái vận hành</h2><p id="readiness-summary" role="status">Đang kiểm tra cấu hình và dữ liệu đã lưu…</p></div>
+        <details class="readiness-body"><summary>Xem kiểm tra trước phiên</summary><ul id="readiness-checks"></ul><p class="view-note">Kiểm tra này không gọi SSI hoặc gửi Telegram. Dùng <code>python preflight.py</code> để thử thêm quyền ghi dữ liệu.</p></details>
+      </section>
       <div id="monitor-urgent" class="monitor-urgent" role="alert" hidden></div>
+      <section class="panel monitor-brief" aria-labelledby="monitor-brief-heading">
+        <div class="panel-heading"><h2 id="monitor-brief-heading">Tóm tắt áp lực giao dịch</h2><p id="monitor-facts-context">Đang đọc nguồn và phiên được chọn.</p></div>
+        <dl class="monitor-facts">
+          <div><dt>Mã có cửa sổ hợp lệ</dt><dd id="monitor-valid-count">—</dd></div>
+          <div><dt>Mã vượt ngưỡng mua</dt><dd id="monitor-buy-count">—</dd></div>
+          <div><dt>Mã vượt ngưỡng bán</dt><dd id="monitor-sell-count">—</dd></div>
+          <div><dt>Mã trong danh mục SSI đã lưu</dt><dd id="monitor-watch-count">—</dd></div>
+        </dl>
+        <details class="readiness-body"><summary>Cách đọc áp lực, độ phủ và ngưỡng cảnh báo</summary>
+          <p>Áp lực = giá trị khớp được gán phía mua − giá trị khớp được gán phía bán theo tick rule. Tỷ trọng áp lực = áp lực / tổng giá trị khớp trong cửa sổ.</p>
+          <p>Độ phủ phân loại = (giá trị gán mua + giá trị gán bán) / tổng giá trị khớp. Phần chưa xác định chiều không được tự gán mua hoặc bán.</p>
+          <p id="monitor-threshold-note">Ngưỡng sẽ hiện khi cấu hình được tải.</p>
+          <p>Kết quả phục vụ nghiên cứu học thuật và theo dõi danh mục, chưa phải khuyến nghị đầu tư. Số mã mua/bán tính trên cửa sổ gần nhất của từng mã; không cộng tiền của các mốc khác nhau thành tổng thị trường. Mẫu số dùng danh mục SSI đang lưu, có thể khác thành phần tại phiên lịch sử.</p>
+        </details>
+      </section>
       <section class="panel monitor-panel">
-        <div class="panel-heading"><h2>Danh mục cần cảnh báo</h2><p>Lưu ở máy chủ cục bộ để bộ thu theo dõi ngay cả khi đóng trình duyệt. Telegram gửi đến chat đã cấu hình.</p></div>
+        <div class="panel-heading"><h2>Áp lực mua/bán theo mã</h2><p id="monitor-coverage"></p><label class="monitor-search">Tìm mã<input id="monitor-search" type="search" placeholder="VD: HPG" maxlength="12"></label></div>
+        <div id="monitor-table" class="scroll-region" tabindex="0" role="region" aria-label="Theo dõi áp lực giao dịch cổ phiếu"></div>
+        <div id="monitor-empty-actions" class="empty-actions monitor-empty-actions" hidden><button type="button" class="action-button" id="monitor-show-overview">Xem dữ liệu cuối ngày</button><button type="button" class="action-button" id="monitor-show-demo">Thử kịch bản mô phỏng</button></div>
+      </section>
+      <details class="panel monitor-panel monitor-settings">
+        <summary>Thiết lập danh mục và thông báo</summary><p>Lưu ở máy chủ cục bộ để bộ thu theo dõi ngay cả khi đóng trình duyệt. Telegram gửi đến chat đã cấu hình.</p>
         <form id="monitor-form" class="monitor-form">
           <label class="monitor-symbols">Mã cổ phiếu (cách nhau bằng dấu phẩy)<input id="monitor-symbols" placeholder="HPG, FPT, SSI" maxlength="1400" autocomplete="off"></label>
           <label>Áp lực tối thiểu (tỷ VND)<input id="monitor-net" type="number" min="0.001" max="100000" step="0.001" value="1" required></label>
@@ -68,18 +93,13 @@
           <button class="action-button" id="monitor-reload" type="button">Tải lại danh mục đã lưu</button>
         </form>
         <p id="monitor-feedback" class="view-note" role="status"></p>
-      </section>
-      <section class="panel monitor-panel">
-        <div class="panel-heading"><h2>Áp lực mua/bán theo mã</h2><p id="monitor-coverage"></p><label class="monitor-search">Tìm mã<input id="monitor-search" type="search" placeholder="VD: HPG" maxlength="12"></label></div>
-        <div id="monitor-table" class="scroll-region" tabindex="0" role="region" aria-label="Theo dõi áp lực giao dịch cổ phiếu"></div>
-      </section>
+      </details>
       <section class="panel monitor-panel" aria-labelledby="stock-report-heading">
-        <div class="panel-heading"><h2 id="stock-report-heading">Báo cáo cổ phiếu và nguyên nhân</h2><p>Phân biệt biến động do giá giao dịch với thay đổi của doanh nghiệp. Chỉ sử dụng dữ liệu từ SSI.</p></div>
+        <div class="panel-heading"><h2 id="stock-report-heading">Báo cáo giao dịch và tài chính</h2><p>Phân biệt biến động do giá giao dịch với thay đổi của doanh nghiệp. Chỉ sử dụng dữ liệu từ SSI.</p></div>
         <form id="stock-report-form" class="monitor-form">
           <label>Mã cổ phiếu<input id="report-symbol" list="monitor-catalog" value="HPG" maxlength="12" required pattern="[A-Za-z0-9]+"><datalist id="monitor-catalog"></datalist></label>
-          <label class="monitor-enabled"><input id="report-explain" type="checkbox" checked> Yêu cầu kiểm tra nguyên nhân</label>
           <button type="submit" id="report-load" class="action-button">Lập báo cáo</button>
-          <button type="button" id="report-enrich" class="action-button">Lấy BCTC và tin từ SSI MCP</button>
+          <button type="button" id="report-enrich" class="action-button">Lấy BCTC từ SSI MCP</button>
         </form>
         <div id="stock-report-content" class="stock-report-content" aria-live="polite">Chọn một mã để xem báo cáo. Chưa kết nối SSI MCP thì hệ thống sẽ để trống phần dữ liệu chưa có.</div>
       </section>
@@ -239,10 +259,20 @@
     </section>
     </section>
     <section id="view-evaluation" class="dashboard-view" hidden>
+      <section class="panel study" aria-labelledby="market-study-heading">
+        <div class="panel-heading"><h2 id="market-study-heading">Kiểm chứng áp lực toàn thị trường</h2><p>Cửa sổ 5 phút · tách riêng với dòng tiền ngoại bên dưới.</p></div>
+        <div class="market-study-controls"><p>Dùng sàn / rổ chỉ số đã chọn ở thanh bộ lọc chung.</p><label>Đơn vị mẫu<select id="market-study-unit"><option value="episode">Đợt sự kiện (khuyến nghị)</option><option value="window">Từng cửa sổ 5 phút</option></select></label><label class="market-study-current"><input type="checkbox" id="market-study-current"> Chỉ phiên đang chọn</label><button type="button" class="action-button" id="market-study-refresh">Tải lại kết quả</button></div>
+        <p id="market-study-note" class="model-note" role="status">Chọn nguồn để xem kết quả kiểm chứng.</p>
+        <div class="scroll-region" tabindex="0" role="region" aria-label="Kết quả kiểm chứng áp lực thị trường"><table class="ranking market-study-table"><thead><tr><th>Mốc</th><th class="number">Số mẫu đủ giá</th><th class="number">Theo chiều tín hiệu</th><th class="number">Vượt đối chứng</th><th class="number">Đúng hướng</th><th>Chưa đủ điều kiện</th></tr></thead><tbody id="market-study-results"></tbody></table></div>
+        <p id="market-study-limit" class="model-note">Chưa có dữ liệu để kết luận hiệu quả. Không diễn giải mô phỏng thành kết quả đầu tư.</p>
+        <p id="market-study-confidence" class="model-note">Chưa có khoảng tin cậy theo phiên.</p>
+        <h3>Đợt sự kiện gần đây</h3><div id="market-study-episodes" class="episode-list"></div>
+        <section id="market-dossier" class="market-dossier" aria-labelledby="market-dossier-title" hidden><h3 id="market-dossier-title">Hồ sơ kiểm chứng</h3><div id="market-dossier-content" aria-live="polite"></div></section>
+      </section>
       <p class="view-note" id="evaluation-context">Hiệu quả tính trên dữ liệu cơ sở 15 phút của sàn hoặc rổ đang chọn.</p>
       <section class="panel study" aria-labelledby="study-heading">
         <div class="panel-heading alert-heading">
-          <div><h2 id="study-heading">Hiệu quả sau cảnh báo</h2><p>So với các phiên trước của cùng mã và cùng khung giờ.</p></div>
+          <div><h2 id="study-heading">Đối chiếu cảnh báo dòng tiền ngoại</h2><p>Cửa sổ cơ sở 15 phút · so với các phiên trước của cùng mã và cùng khung giờ.</p></div>
           <label class="noise-filter"><input id="exclude-noise" type="checkbox"> Loại ngày ETF và mã có thỏa thuận lớn</label>
         </div>
         <p id="event-note" class="model-note" hidden></p>
@@ -255,7 +285,7 @@
       </section>
       <section class="panel study cumulative" aria-labelledby="cumulative-heading">
         <div class="panel-heading alert-heading">
-          <div><h2 id="cumulative-heading">Hiệu quả lũy kế nhiều phiên</h2><p>Lợi suất theo hướng cảnh báo: mua ròng kỳ vọng tăng, bán ròng kỳ vọng giảm. Giá chưa điều chỉnh, chưa trừ phí.</p></div>
+          <div><h2 id="cumulative-heading">Dòng tiền ngoại: lũy kế nhiều phiên</h2><p>Lợi suất theo hướng cảnh báo: mua ròng kỳ vọng tăng, bán ròng kỳ vọng giảm. Giá chưa điều chỉnh, chưa trừ phí.</p></div>
         </div>
         <p id="cumulative-note" class="model-note">Chọn dữ liệu SSI để xem kết quả lũy kế.</p>
         <div class="scroll-region">

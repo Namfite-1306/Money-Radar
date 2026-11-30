@@ -123,6 +123,8 @@ def strong(row):
 
 
 def enrich(connection, rows, context, simulated=False):
+    from trading_calendar import load, nth_after
+    calendar = load(connection) if not simulated else None
     by_window = {(r["day"], r["board"], r["symbol"], r["slot"]): r for r in rows}
     closes, deals = {}, {}
     market_days = defaultdict(set)
@@ -155,6 +157,10 @@ def enrich(connection, rows, context, simulated=False):
     for event in context["etf"]:
         etf_by_day[event["day"]].append(event)
     sessions = {board: sorted(days) for board, days in market_days.items()}
+    if not simulated:
+        for r in rows:
+            key = r["board"], r["day"]
+            calendar[key] = "conflict" if calendar.get(key) in {"closed", "conflict"} else "open"
 
     for row in rows:
         day, board, symbol, slot = (row[k] for k in ("day", "board", "symbol", "slot"))
@@ -166,16 +172,17 @@ def enrich(connection, rows, context, simulated=False):
             following = None
         board_days = sessions.get(board, [])
         third = bisect_right(board_days, day) + 2
+        third_day = (board_days[third] if third < len(board_days) else None) if simulated else nth_after(calendar, board, day)[0]
         prices = {
             "15m": following.get("price") if following else None,
             "close": closes.get(key),
-            "t3": closes.get((board_days[third], board, symbol)) if third < len(board_days) else None,
+            "t3": closes.get((third_day, board, symbol)) if third_day else None,
         }
         row["returns"] = {h: price / row["price"] - 1 if price else None for h, price in prices.items()}
         row["return_as_of"] = {
             "15m": day + "T" + next_slot if following else None,
             "close": day + "T" + CLOSE[board].strftime("%H:%M") if prices["close"] else None,
-            "t3": board_days[third] + "T" + CLOSE[board].strftime("%H:%M") if prices["t3"] else None,
+            "t3": third_day + "T" + CLOSE[board].strftime("%H:%M") if prices["t3"] else None,
         }
         row["reaction"] = price_response(row)
         row["divergence"] = divergence_signal(row)

@@ -24,7 +24,7 @@ MAX_BODY = 8192
 
 PUBLIC_FILES = {"login.html": "text/html", "login.js": "text/javascript", "style.css": "text/css"}
 PRIVATE_FILES = {"index.html": "text/html", "app.js": "text/javascript",
-                 "events-ui.js": "text/javascript", "session-guard.js": "text/javascript", "monitor-ui.js": "text/javascript"}
+                 "events-ui.js": "text/javascript", "session-guard.js": "text/javascript", "monitor-ui.js": "text/javascript", "market-study.js": "text/javascript"}
 SCOPE = re.compile(r"ALL|HOSE|HNX|UPCOM|index:[A-Za-z0-9_-]{1,30}")
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 EVENT_ID = re.compile(r"[a-f0-9]{32}")

@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from radar import VN, BLOCKS
 
-VERSION = "market-pressure-1"
+VERSION = "market-pressure-2"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS market_samples (
  cutoff TEXT NOT NULL, board TEXT NOT NULL, symbol TEXT NOT NULL, at TEXT NOT NULL,
@@ -31,6 +31,47 @@ CREATE TABLE IF NOT EXISTS market_notifications (
 CREATE TABLE IF NOT EXISTS ssi_context (
  symbol TEXT NOT NULL, tool TEXT NOT NULL, fetched_at TEXT NOT NULL, payload TEXT NOT NULL,
  PRIMARY KEY(symbol,tool)
+);
+CREATE TABLE IF NOT EXISTS market_windows (
+ day TEXT NOT NULL, board TEXT NOT NULL, symbol TEXT NOT NULL, slot TEXT NOT NULL,
+ version TEXT NOT NULL, observed TEXT NOT NULL, payload TEXT NOT NULL, updated_at TEXT NOT NULL,
+ PRIMARY KEY(day,board,symbol,slot,version)
+);
+CREATE INDEX IF NOT EXISTS market_windows_history ON market_windows(version,board,symbol,slot,day);
+CREATE TABLE IF NOT EXISTS market_archive_runs (
+ day TEXT NOT NULL, board TEXT NOT NULL, version TEXT NOT NULL, last_at TEXT NOT NULL,
+ PRIMARY KEY(day,board,version)
+);
+CREATE TABLE IF NOT EXISTS market_events (
+ id TEXT PRIMARY KEY, day TEXT NOT NULL, board TEXT NOT NULL, symbol TEXT NOT NULL,
+ slot TEXT NOT NULL, version TEXT NOT NULL, detected_at TEXT NOT NULL,
+ retrospective INTEGER NOT NULL, evidence TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'ssi'
+);
+CREATE INDEX IF NOT EXISTS market_events_day ON market_events(day,board,symbol);
+CREATE TABLE IF NOT EXISTS market_outcomes (
+ event_id TEXT NOT NULL REFERENCES market_events(id), horizon TEXT NOT NULL,
+ status TEXT NOT NULL, target_at TEXT, price REAL, raw_return REAL,
+ directed_return REAL, control_return REAL, controls INTEGER NOT NULL,
+ evaluated_at TEXT NOT NULL, PRIMARY KEY(event_id,horizon)
+);
+CREATE TABLE IF NOT EXISTS trading_sessions (
+ board TEXT NOT NULL, day TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('open','closed')),
+ source TEXT NOT NULL, PRIMARY KEY(board,day)
+);
+CREATE TABLE IF NOT EXISTS session_observations (
+ board TEXT NOT NULL, day TEXT NOT NULL, source TEXT NOT NULL, PRIMARY KEY(board,day)
+);
+CREATE TABLE IF NOT EXISTS trading_session_audit (
+ id INTEGER PRIMARY KEY, board TEXT NOT NULL, day TEXT NOT NULL,
+ old_value TEXT, new_value TEXT NOT NULL, changed_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS market_outcome_audit (
+ id INTEGER PRIMARY KEY, event_id TEXT NOT NULL, horizon TEXT NOT NULL,
+ previous_value TEXT NOT NULL, changed_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS market_quality (
+ day TEXT NOT NULL, board TEXT NOT NULL, symbol TEXT NOT NULL, kind TEXT NOT NULL,
+ detail TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(day,board,symbol,kind)
 );
 """
 
@@ -60,7 +101,8 @@ def save_preferences(db, body):
     if not isinstance(symbols, list) or len(symbols) > 100 or any(
             not isinstance(s, str) or not re.fullmatch(r"[A-Z0-9]{1,12}", s) for s in symbols):
         raise ValueError("Tối đa 100 mã cổ phiếu hợp lệ.")
-    known = {r[0] for r in db.execute("SELECT symbol FROM securities WHERE stock_type='Stock'")}
+    from market_store import catalog_stocks
+    known = {symbol for _, symbol in catalog_stocks(db)}
     if set(symbols) - known:
         raise ValueError("Mã không có trong danh mục cổ phiếu SSI đã lưu.")
     limits = {"min_net": (1e6, 1e14), "min_ratio": (.01, 1), "min_coverage": (.5, 1)}
@@ -81,10 +123,13 @@ def save_preferences(db, body):
 
 
 def save_samples(db, pending):
+    pending = list(pending)
     db.executemany("""INSERT INTO market_samples VALUES (?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(cutoff,board,symbol) DO UPDATE SET at=excluded.at,segment=excluded.segment,
         price=excluded.price,turnover=excluded.turnover,buy_value=excluded.buy_value,
         sell_value=excluded.sell_value,large_value=excluded.large_value WHERE excluded.at>=market_samples.at""", pending)
+    db.executemany("INSERT OR IGNORE INTO session_observations VALUES (?,?,'SSI market samples')",
+                   sorted({(row[1], row[0][:10]) for row in pending}))
 
 
 def monitor_times(day, board):
@@ -123,6 +168,7 @@ def windows(samples, as_of=None):
             if value<=0 or buy+sell>value or not all(isfinite(r["price"]) and r["price"]>0 for r in (left,right)):
                 continue
             result.append(dict(day=day, board=board, symbol=symbol, slot=end.strftime("%H:%M"),
+                segment=right["segment"],
                 minutes=5,
                 observed=right["at"], price=right["price"], price_return=right["price"]/left["price"]-1,
                 turnover=value, buy_pressure=buy, sell_pressure=sell, pressure=buy-sell,
@@ -146,8 +192,10 @@ def stored_windows(db, now=None, day=None, symbol=None):
         return []
     # Live monitor only needs the last 20 minutes. Full raw observations remain in SQLite.
     earliest = (datetime.fromisoformat(latest) - timedelta(minutes=20)).isoformat()
-    return windows(db.execute("SELECT * FROM market_samples WHERE cutoff>=? AND cutoff<=?"
+    rows = windows(db.execute("SELECT * FROM market_samples WHERE cutoff>=? AND cutoff<=?"
                               " AND (? IS NULL OR symbol=?) ORDER BY at", (earliest, latest, symbol, symbol)), now)
+    from market_history import apply_baselines
+    return apply_baselines(db, rows)
 
 
 def urgent(row, prefs):
@@ -181,8 +229,16 @@ def view(db, rows, day, source):
             latest_alerts[key]=r
     alerts=sorted([dict(r,watched=r["symbol"] in prefs["symbols"]) for r in latest_alerts.values()],
         key=lambda r:(-int(r["watched"]),-abs(r["pressure"])))[:100]
-    catalog=[dict(r) for r in db.execute("SELECT board,symbol,name FROM securities WHERE stock_type='Stock' ORDER BY symbol")]
-    return dict(version=VERSION, source=source,day=day,stocks=list(latest.values()),alerts=alerts,
+    catalog=[dict(r) for r in db.execute("SELECT board,symbol,name FROM securities WHERE stock_type='Stock' "
+        "AND as_of=(SELECT as_of FROM market_sync WHERE name='catalog') ORDER BY symbol")]
+    if source == "demo" and not catalog:
+        catalog = [dict(board=board,symbol=symbol,name="Mô phỏng tích hợp")
+                   for board,symbol in sorted({(r["board"],r["symbol"]) for r in session})]
+    event_ids = {(r["board"],r["symbol"]):r["id"] for r in db.execute(
+        "SELECT id,board,symbol FROM market_events WHERE day=? AND source=? ORDER BY slot,id",
+        (day, "synthetic" if source == "demo" else "ssi"))}
+    stocks = [dict(r, event_id=event_ids.get(key)) for key,r in latest.items()]
+    return dict(version=VERSION, source=source,day=day,stocks=stocks,alerts=alerts,
         preferences=prefs,catalog=catalog,valid_windows=len(session),
         definition="Áp lực mua/bán ước lượng bằng tick rule trên toàn thị trường; không phải tiền ròng vào doanh nghiệp.")
 
@@ -192,7 +248,7 @@ def stock_report(db, symbol, monitor, explain=False):
     daily=db.execute("SELECT day,payload FROM daily_summaries WHERE symbol=? AND day<=? ORDER BY day DESC LIMIT 1",
         (symbol,monitor.get("day") or "9999")).fetchone()
     raw=json.loads(daily["payload"]) if daily else {}
-    context=[dict(r) for r in db.execute("SELECT tool,fetched_at,payload FROM ssi_context WHERE symbol=?",(symbol,))]
+    context=[dict(r) for r in db.execute("SELECT tool,fetched_at,payload FROM ssi_context WHERE symbol=? AND tool IN ('fundamental_list_financial_ratios','fundamental_list_income_summary','fundamental_list_cash_flow_summary')",(symbol,))]
     # Context remains source evidence. No causal or financial inference is made from an unverified schema.
     for item in context:item["payload"]=json.loads(item["payload"])
     # A later fetch is not proof financial data was available during a historical session.
@@ -207,22 +263,13 @@ def stock_report(db, symbol, monitor, explain=False):
             {"indicator":"Giá / thanh khoản / áp lực giao dịch","driver":"Giao dịch quan sát được; chưa chứng minh quan hệ nhân quả"},
             {"indicator":"P/E, P/B, vốn hóa","driver":"Có thể thay đổi theo giá nếu EPS, giá trị sổ sách và số cổ phiếu giữ nguyên; chưa tính khi thiếu mẫu số SSI"},
             {"indicator":"Doanh thu, lợi nhuận, ROE, nợ, dòng tiền kinh doanh","driver":"Thay đổi theo báo cáo doanh nghiệp; không thay đổi chỉ vì mua/bán cổ phiếu trên sàn"}],
-        explanation={"status":"unconfirmed","conclusion":"Chưa xác định nguyên nhân từ nguồn SSI đã lưu.",
-            "candidates":(["Tin/công bố doanh nghiệp", "Lãi suất/chính sách", "Kết quả kinh doanh và dòng tiền doanh nghiệp", "Biến động ngành/thị trường"] if explain else []),
-            "note":"Các nhóm trên là mục cần kiểm tra, không phải nguyên nhân đã xác nhận. Tin xuất hiện đồng thời chưa đủ chứng minh quan hệ nhân quả."},
-        context=context if explain else [],fundamentals=fundamentals,
+        context=financial_context,fundamentals=fundamentals,
         assessment=fundamentals["assessment"],
         context_note="Có BCTC lấy sau phiên đang xem; không dùng làm nhận định tại thời điểm lịch sử." if late_financial else "")
-    report["news"]=news_observations(context,current.get("observed") if current else None) if explain else []
-    related=[item for item in report["news"] if item["timing"]=="before_event"]
-    if related:
-        report["explanation"].update(status="related_news",conclusion=
-            "Có tin SSI công bố trong 24 giờ trước cửa sổ giao dịch. Đây là bối cảnh có thể liên quan, chưa đủ để xác nhận nguyên nhân hoặc loại trừ yếu tố khác.")
     if monitor["source"]=="demo":
-        report["context"]=[];report["news"]=[]
+        report["context"]=[]
         report["fundamentals"]={"observations":[],"note":"Mô phỏng không dùng BCTC thật làm bằng chứng.","assessment":"Mô phỏng chỉ kiểm thử áp lực giao dịch."}
         report["assessment"]="Dữ liệu giao dịch mô phỏng không tạo thành nhận định đầu tư cho doanh nghiệp thật."
-        report["explanation"].update(status="simulated",conclusion="Đây là dữ liệu mô phỏng; không gán tin tức thật làm nguyên nhân.")
     return report
 
 

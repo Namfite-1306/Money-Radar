@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 import retention
+from config import KEEP_MARKET_SAMPLES_DAYS
 from radar import VN, database
 
 NOW = datetime(2026, 11, 20, 18, 0, tzinfo=VN)   # Friday evening
@@ -38,7 +39,7 @@ class RetentionTests(unittest.TestCase):
             return [tuple(r) for r in db.execute(sql)]
 
     def test_old_rows_go_and_recent_ones_stay(self):
-        removed = retention.prune(NOW, self.store)
+        removed = retention.prune(NOW, self.store, keep_samples=3)
         self.assertEqual(removed, {"market_samples": 2, "stream_events": 4, "stream_put": 1})
         self.assertEqual([r[0][:10] for r in self.rows("SELECT cutoff FROM market_samples ORDER BY cutoff")],
                          [day(2), day(0)])
@@ -56,13 +57,15 @@ class RetentionTests(unittest.TestCase):
         original = retention.BATCH
         retention.BATCH = 1
         try:
-            self.assertEqual(retention.prune(NOW, self.store)["market_samples"], 2)
+            self.assertEqual(retention.prune(NOW, self.store, keep_samples=3)["market_samples"], 2)
         finally:
             retention.BATCH = original
 
     def test_only_runs_outside_market_hours(self):
         self.assertIsNone(retention.maintain_once(datetime(2026, 11, 20, 10, 0, tzinfo=VN), self.store))
-        self.assertEqual(sum(retention.maintain_once(NOW, self.store).values()), 7)
+        # 4 expired trade/room frames + 1 expired deal frame, plus the 30-day-old sample if the policy drops it.
+        expected = 5 + (1 if 30 > KEEP_MARKET_SAMPLES_DAYS else 0)
+        self.assertEqual(sum(retention.maintain_once(NOW, self.store).values()), expected)
         self.assertIsNotNone(retention.maintain_once(datetime(2026, 11, 21, 10, 0, tzinfo=VN), self.store))
 
 

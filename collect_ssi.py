@@ -196,9 +196,9 @@ class Feed:
             self.pending[datetime.combine(today, EOD_CUTOFF, VN), symbol] = sample
         return True
 
-    def flush(self, state):
+    def flush(self, state, store=None):
         from market_monitor import save_samples
-        with database() as connection:
+        with (store or database)() as connection:
             save_samples(connection, self.market_pending.values())
             connection.executemany("INSERT OR IGNORE INTO stream_events VALUES (?, ?, ?, ?, ?, ?)",
                                    self.events)
@@ -271,7 +271,7 @@ async def stream(socket, feed, request):
                 feed.flush("receiving" if active else "connected")
                 next_flush = now + 5
     finally:
-        if feed.pending or feed.events:
+        if feed.pending or feed.events or feed.market_pending:
             feed.flush("receiving")
 
 
@@ -402,12 +402,14 @@ async def maintain():
 
 
 async def detect_events():
+    from market_events import process as process_market_events
     loop = asyncio.get_running_loop()
     while True:
-        try:
-            await loop.run_in_executor(None, process_ssi_events)
-        except (OSError, ValueError, TypeError, sqlite3.Error) as error:
-            logging.warning("Chưa cập nhật được hồ sơ sự kiện (%s).", type(error).__name__)
+        for name, worker in (("thị trường", process_market_events), ("khối ngoại", process_ssi_events)):
+            try:
+                await loop.run_in_executor(None, worker)
+            except (OSError, ValueError, TypeError, sqlite3.Error) as error:
+                logging.warning("Chưa cập nhật được hồ sơ %s (%s).", name, type(error).__name__)
         await asyncio.sleep(45)
 
 

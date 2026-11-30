@@ -1,5 +1,6 @@
 """SQLite tables for the SSI universe, subscriptions and historical data."""
 import json
+from datetime import datetime, timedelta, timezone
 
 BENCHMARKS = {"HOSE": "VNINDEX", "HNX": "HNXINDEX", "UPCOM": "UPCOMINDEX"}
 BOARD_LABELS = {"ALL": "Cả 3 sàn", "HOSE": "HSX (HOSE)", "HNX": "HNX", "UPCOM": "UPCoM"}
@@ -47,6 +48,15 @@ CREATE TABLE IF NOT EXISTS daily_checks (
 
 def payload(row):
     return json.dumps(row, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+
+
+def record_daily_fetch(connection, day, fetched_at):
+    stamp = datetime.fromisoformat(fetched_at)
+    if stamp.tzinfo is None:
+        raise ValueError("Fetch timestamp must include its timezone")
+    normalized = stamp.astimezone(timezone(timedelta(hours=7))).isoformat()
+    connection.execute("INSERT INTO market_sync(name,as_of) VALUES (?,?) ON CONFLICT(name) "
+        "DO UPDATE SET as_of=MAX(market_sync.as_of,excluded.as_of)", ("daily_fetched_at:"+day, normalized))
 
 
 def save_catalog(connection, as_of, catalog):
@@ -185,6 +195,9 @@ def daily_view(connection, day, scope, members):
         usable.append({key: row[key] for key in ("board", "symbol", "buy", "sell")})
         usable[-1]["net"] = row["buy"] - row["sell"]
     index = index_display(code, json.loads(official["payload"])) if official else None
+    fetched = connection.execute("SELECT as_of FROM market_sync WHERE name=?", ("daily_fetched_at:"+day,)).fetchone()
     return {"records": len(rows), "checked": checked, "complete": len(usable), "flagged": flagged,
+            "fetched_at": fetched[0] if fetched else None,
+            "fetched_at_scope": "all_boards",
             "net": sum(row["net"] for row in usable) if usable else None, "index": index,
             "leaders": sorted(usable, key=lambda row: (-abs(row["net"]), row["symbol"]))[:10]}

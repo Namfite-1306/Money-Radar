@@ -66,6 +66,12 @@ LARGE_SHARE = .20
 MONITOR_COOLDOWN = 900    # same-side quiet period; a later opposite-side window can alert immediately
 
 # --- Retention (days). Windows only need minutes of samples; raw ticks are for replay/audit. ---
-KEEP_MARKET_SAMPLES_DAYS = 3
+# Raw one-minute samples are archived into market_windows before deletion (see retention.prune), so the raw
+# copy only has to outlive outages and rebuilds. An archived window is ~400 bytes of JSON; the whole market
+# at half activity is roughly 160k windows a day (~65 MB/day payload before indexes, ~6.5 GB over 100 days).
+# The baseline reads HISTORY_SESSIONS (60) sessions, about 85 calendar days, so windows are kept 100 days.
+# Measure `data/` growth after the first full sessions; lower these further if the disk is a constraint.
+KEEP_MARKET_SAMPLES_DAYS = 14   # calendar days
+KEEP_MARKET_WINDOWS_DAYS = 100
 KEEP_STREAM_DAYS = 14     # trade/room/quote frames
 KEEP_PUT_DAYS = 120       # negotiated-deal frames feed the large-deal label

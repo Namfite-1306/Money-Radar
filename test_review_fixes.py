@@ -96,7 +96,7 @@ class ReviewRegressionTests(unittest.TestCase):
             with patch.object(ssi_context,"Client",FakeClient),patch.object(ssi_context,"load_env"),patch.dict(ssi_context.os.environ,{"SSI_MCP_ACCESS_TOKEN":"mock"}):
                 result=ssi_context.fetch_context(db,"HPG")
             self.assertEqual(result["status"],"updated")
-            self.assertEqual(db.execute("SELECT COUNT(*) FROM ssi_context").fetchone()[0],5)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM ssi_context").fetchone()[0],3)
 
     def test_health_does_not_report_silent_data_during_lunch(self):
         noon=START.replace(hour=12,minute=0)

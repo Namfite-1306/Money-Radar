@@ -8,7 +8,7 @@ from threading import Lock
 from time import monotonic, sleep
 from urllib.error import HTTPError, URLError
 
-from market_store import catalog_stocks, payload, save_catalog, save_indexes
+from market_store import catalog_stocks, payload, save_catalog, save_indexes, record_daily_fetch
 from radar import BLOCKS, VN, amount, daily_foreign_value, database
 from ssi import authenticate, credentials, request, securities_catalog
 
@@ -106,10 +106,12 @@ def sync_daily(token, day, refresh=False):
             continue
         if isinstance(rows, list):
             with database() as connection:
+                valid = [r for r in rows if r.get("tradingDate") in {trading_date, iso}]
                 connection.executemany(
                     "INSERT OR REPLACE INTO index_daily VALUES (?, ?, ?)",
                     ((iso, code, payload(r)) for r in rows if r.get("tradingDate") in {trading_date, iso}),
                 )
+                if valid: record_daily_fetch(connection, iso, datetime.now(VN).isoformat())
 
     def fetch(key):
         board, symbol = key
@@ -139,6 +141,8 @@ def sync_daily(token, day, refresh=False):
             with database() as connection:
                 connection.executemany("INSERT OR REPLACE INTO daily_summaries VALUES (?, ?, ?, ?, ?, ?, ?)",
                                        (row for _, _, row in results if row is not None))
+                if any(row is not None for _, _, row in results):
+                    record_daily_fetch(connection, iso, datetime.now(VN).isoformat())
                 connection.executemany("INSERT OR REPLACE INTO daily_checks VALUES (?, ?, ?, ?)",
                                        ((iso, *key, state) for key, state, _ in results if state != "error"))
             errors += sum(state == "error" for _, state, _ in results)

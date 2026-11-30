@@ -8,7 +8,7 @@ hours so the collector's own writes never wait on it.
 from datetime import datetime, time, timedelta
 import logging
 
-from config import KEEP_MARKET_SAMPLES_DAYS, KEEP_PUT_DAYS, KEEP_STREAM_DAYS
+from config import KEEP_MARKET_SAMPLES_DAYS, KEEP_MARKET_WINDOWS_DAYS, KEEP_PUT_DAYS, KEEP_STREAM_DAYS
 from radar import VN, database
 
 BATCH = 50_000
@@ -27,6 +27,11 @@ def prune(now=None, store=None, keep_samples=KEEP_MARKET_SAMPLES_DAYS, keep_stre
     today = now.date()
     removed = {"market_samples": 0, "stream_events": 0, "stream_put": 0}
     sample_cutoff = (today - timedelta(days=keep_samples)).isoformat()
+    # Archive before deleting: valid windows remain available to baselines and outcomes.
+    from market_history import archive
+    with store() as connection:
+        if connection.execute("SELECT 1 FROM market_samples WHERE cutoff<? LIMIT 1", (sample_cutoff,)).fetchone():
+            archive(connection, now, rebuild=True, before=sample_cutoff)
     while True:
         with store() as connection:
             count = connection.execute(
@@ -46,6 +51,10 @@ def prune(now=None, store=None, keep_samples=KEEP_MARKET_SAMPLES_DAYS, keep_stre
                     removed[key] += connection.execute(
                         "DELETE FROM stream_events WHERE day = ? AND board = ? AND " + kind_filter,
                         (day, board)).rowcount
+    with store() as connection:
+        cutoff = (today-timedelta(days=KEEP_MARKET_WINDOWS_DAYS)).isoformat()
+        connection.execute("DELETE FROM market_windows WHERE day<?", (cutoff,))
+        connection.execute("DELETE FROM market_archive_runs WHERE day<?", (cutoff,))
     return removed
 
 

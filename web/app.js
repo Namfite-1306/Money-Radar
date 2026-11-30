@@ -19,7 +19,7 @@ let liveScope = "ALL";
 let heatMode = "foreign";
 let currentView = "monitor";
 const views = {
-  monitor: ["Theo dõi dòng tiền cổ phiếu", "Áp lực giao dịch toàn thị trường, danh mục cảnh báo và báo cáo doanh nghiệp từ SSI."],
+  monitor: ["Theo dõi dòng tiền cổ phiếu", "Dành cho nhà đầu tư cá nhân: theo dõi áp lực giao dịch, danh mục cảnh báo và báo cáo doanh nghiệp từ SSI."],
   overview: ["Tổng quan thị trường", "Chỉ số, dòng tiền ngoại và độ phủ dữ liệu trên ba sàn."],
   events: ["Sự kiện dòng tiền ngoại", "Phát hiện bất thường, đối chiếu bằng chứng và theo dõi kết quả."],
   session: ["Theo dõi phiên", "Quan sát dòng tiền theo mã, thời gian và phản ứng giá."],
@@ -40,7 +40,7 @@ function setView(name) {
   if (name !== "session") stop();
   if (name === "events") renderEvents();
   if (name === "monitor") renderMarketMonitor();
-  if (name === "evaluation") cumulativeStudy();
+  if (name === "evaluation") {cumulativeStudy();loadMarketStudy();}
   window.scrollTo({top: 0, left: 0, behavior: "instant"});
 }
 
@@ -236,9 +236,12 @@ function status() {
   };
   $("feed").textContent = labels[data.state] || labels.waiting;
   $("feed").dataset.state = data.state;
-  $("freshness").textContent = data.last
-    ? "Mẫu SSI mới nhất " + observed(data.last) + " · UTC+7"
-    : "Giờ Việt Nam · UTC+7";
+  const marketLast = marketMonitorFacts(data.monitor).latest;
+  const latest = [data.last,marketLast].filter(stamp=>stamp && Number.isFinite(Date.parse(stamp))).sort((a,b)=>Date.parse(b)-Date.parse(a))[0];
+  $("freshness").textContent = data.source === "demo" ? "Mô phỏng · "+(data.day ? dayLabel(data.day) : "chưa có phiên")+" · UTC+7" : latest
+    ? "Mẫu SSI nội ngày mới nhất " + observed(latest) + " · UTC+7"
+    : data.daily?.fetched_at ? "Lấy dữ liệu SSI (toàn kho): "+observed(data.daily.fetched_at)+" · UTC+7 · phiên "+dayLabel(data.day)
+    : data.daily?.records && data.day ? "Phiên cuối ngày: "+dayLabel(data.day)+" · chưa lưu giờ lấy dữ liệu" : "Chưa có thời điểm quan sát SSI · UTC+7";
   $("market-label").textContent = data.scope.label;
   const universe = data.scope.tracked ? count.format(data.scope.tracked) + " cổ phiếu trong danh mục SSI." : "";
   const membership = data.scope.as_of ? " Thành phần ngày " + dayLabel(data.scope.as_of) + "." : "";
@@ -692,7 +695,7 @@ const returnLabel = value => typeof value === "number" ? outcomePercent.format(v
 
 function study() {
   $("study-heading").textContent = chartData.source === "demo"
-    ? "Hiệu quả sau cảnh báo mô phỏng" : "Hiệu quả sau cảnh báo";
+    ? "Dòng tiền ngoại: đối chiếu mô phỏng" : "Đối chiếu cảnh báo dòng tiền ngoại";
   const rows = horizons.map(([key, label]) => {
     const result = timer ? null : chartData.study?.[key];
     const row = element("tr");
@@ -988,6 +991,7 @@ async function refresh(poll = false) {
     dashboardOverview();
     options($("day"), data.days, dayLabel, data.day);
     renderMarketMonitor();
+    if (currentView === "evaluation") {loadMarketStudy();cumulativeStudy();}
     renderAnalysis(changed, poll);
     renderPipeline();
     if (currentView === "events") renderEvents();
@@ -1512,6 +1516,8 @@ $("symbol-open").addEventListener("click", () => openSymbolModal($("symbol-picke
 $("symbol-charts-target").append($("modal-symbol"));
 initEventsUI();
 initMonitorUI();
+initMarketStudy();
 
 setInterval(() => { if ($("source").value === "ssi" && !timer) refresh(true); }, 30000);
+if (new URLSearchParams(window.location.search).get("source") === "demo") $("source").value = "demo";
 refresh();

@@ -230,9 +230,9 @@ class RadarTests(unittest.TestCase):
                 self.assertEqual((vn30["daily"]["net"], vn30["scope"]["tracked"]), (10, 1))
                 self.assertIsNone(dashboard("ssi", day, "HNX")["daily"]["net"])
                 self.assertEqual(dashboard("ssi", day, "UPCOM")["daily"]["net"], -30)
-                self.assertEqual({row["symbol"] for row in dashboard("demo", None)["rows"]}, {"HPG", "ACV"})
-                self.assertEqual({row["symbol"] for row in dashboard("demo", None, "index:VN30")["rows"]}, {"HPG"})
-                self.assertFalse(dashboard("demo", None, "HNX")["rows"])
+                self.assertEqual({row["symbol"] for row in dashboard("demo", None)["rows"]}, {"HPG", "ACV", "PVS", "SSI"})
+                self.assertEqual({row["symbol"] for row in dashboard("demo", None, "index:VN30")["rows"]}, {"HPG", "SSI"})
+                self.assertEqual({r["symbol"] for r in dashboard("demo", None, "HNX")["rows"]}, {"PVS"})
 
     def test_divergence_and_room_status(self):
         bullish_row = {"net": 500_000_000, "ratio": 0.25, "price_return": -0.005, "room": 350_000}

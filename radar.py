@@ -96,6 +96,8 @@ def database(path=DB):
         connection.execute("PRAGMA foreign_keys = ON")
         from market_monitor import SCHEMA as MONITOR_SCHEMA
         connection.executescript(MONITOR_SCHEMA)
+        if "source" not in {r["name"] for r in connection.execute("PRAGMA table_info(market_events)")}:
+            connection.execute("ALTER TABLE market_events ADD COLUMN source TEXT NOT NULL DEFAULT 'ssi'")
         if "direction" not in {r["name"] for r in connection.execute("PRAGMA table_info(market_notifications)")}:
             connection.execute("ALTER TABLE market_notifications ADD COLUMN direction INTEGER NOT NULL DEFAULT 0")
         connection.executescript("""

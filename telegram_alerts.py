@@ -178,9 +178,13 @@ def dispatch(config, now=None):
         lines.append(f"{r['slot']} {r['symbol']} ({r['board']}) · áp lực {'mua' if r['pressure'] > 0 else 'bán'} "
                      f"{abs(r['pressure']) / 1e9:.2f} tỷ VND · {r['pressure_ratio']:+.1%} GTGD · giá {r['price_return']:+.2%} "
                      f"· phân loại được {r['coverage']:.0%} GTGD")
-    lines.append("Ước lượng tick rule toàn thị trường, không phải tiền vào doanh nghiệp. Nguyên nhân chưa được xác minh; mở báo cáo SSI để kiểm tra.")
+    lines.append("Ước lượng tick rule toàn thị trường, không phải tiền vào doanh nghiệp. Mở hồ sơ để đối chiếu giá, độ phủ và ngưỡng cảnh báo.")
     if public_link():
         lines.append(public_link())
+    # A delivered alert must have durable evidence even if the periodic detector is delayed.
+    from market_events import persist
+    with database() as connection:
+        persist(connection, batch, prefs, now)
     try:
         send(*config, "\n".join(lines))
     except (OSError, ValueError):

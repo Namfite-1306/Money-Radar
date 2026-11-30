@@ -62,7 +62,7 @@ class MonitorTests(unittest.TestCase):
             telegram_alerts.dispatch(("test","123"),now);send.assert_not_called()
             with database(self.path) as db:monitor.save_preferences(db,dict(symbols=["HPG"],min_net=1e6,min_ratio=.2,min_coverage=.6,enabled=True,revision=0))
             telegram_alerts.dispatch(("test","123"),now);telegram_alerts.dispatch(("test","123"),now)
-            send.assert_called_once();self.assertIn("HPG",send.call_args[0][2]);self.assertIn("chưa được xác minh",send.call_args[0][2])
+            send.assert_called_once();self.assertIn("HPG",send.call_args[0][2]);self.assertIn("tick rule",send.call_args[0][2])
 
     def test_reset_or_unclassified_volume_does_not_generate_urgent_flow(self):
         feed=collect_ssi.Feed({"HPG":"HOSE"})
@@ -78,7 +78,7 @@ class MonitorTests(unittest.TestCase):
     def test_no_company_facts_no_invented_fundamental_assessment(self):
         with database(self.path) as db:
             result=monitor.stock_report(db,"HPG",dict(stocks=[],day="2026-11-16",source="ssi"),True)
-        self.assertEqual(result["explanation"]["status"],"unconfirmed")
+        self.assertNotIn("explanation",result)
         self.assertFalse(result["fundamentals"]["observations"])
         self.assertIn("Chưa đủ",result["assessment"])
 
