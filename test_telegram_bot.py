@@ -332,6 +332,23 @@ class TransportTests(BotTestCase):
         method, params = instance.call.calls[0]
         self.assertEqual((method, params["offset"], params["allowed_updates"]), ("getUpdates", 13, ["message"]))
 
+    def test_a_reset_connection_is_retried_so_the_user_still_gets_the_reply(self):
+        instance = self.make()
+        attempts = {"n": 0}
+
+        def flaky(method, payload=None, timeout=15):
+            attempts["n"] += 1
+            if attempts["n"] < 3:
+                raise ConnectionResetError("reset")
+            return {}
+        instance.call = flaky
+        with patch.object(bot.time, "sleep"):
+            instance.send("xin chào")
+        self.assertEqual(attempts["n"], 3)
+        attempts["n"] = -10
+        with patch.object(bot.time, "sleep"), self.assertRaises(OSError):
+            instance.send("vẫn lỗi")                         # gives up after three attempts, error surfaces
+
     def test_first_poll_has_no_offset(self):
         instance = self.make()
         instance.poll_once(now=NOW)

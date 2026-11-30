@@ -8,6 +8,7 @@ and serves it through the normal dashboard code, so no local SSI data, watchlist
 It is plainly labelled a simulation (state "demo"). Rerun and commit it when the dashboard payload changes
 shape; test_cloud checks the keys still match.
 """
+from contextlib import ExitStack
 from datetime import datetime, timedelta
 import gzip
 import json
@@ -20,7 +21,7 @@ import app
 import offline_lab
 from cloud.demo import FILE
 from market_monitor import stored_windows
-from market_store import save_catalog
+from market_store import save_catalog, save_indexes
 from radar import SYMBOLS, VN, console_utf8, database, demo_snapshots, save_batch
 
 # symbol -> share of classified turnover that is buying, and when a one-sided burst starts (minutes after 09:15)
@@ -60,25 +61,41 @@ def sample_rows(day):
     return rows
 
 
-def build():
+def prepare(path):
+    """Fill an empty database at ``path`` with the synthetic market and return the simulated trading day."""
     snapshots = list(demo_snapshots())
     day = max(s.at.date() for s in snapshots)
+    with database(path) as db:
+        save_catalog(db, day.isoformat(), {"HOSE": [{"symbol": s, "stockType": "Stock"} for s in SYMBOLS]})
+        # A basket so the "sàn hoặc rổ chỉ số" filter has something to filter by.
+        save_indexes(db, day.isoformat(), {"VN30": ("HOSE", "VN30")},
+                     {"VN30": {("HOSE", s) for s in SYMBOLS if s not in {"MSN", "STB", "VPB", "VCB"}}})
+        save_batch(db, [(s.at, s) for s in snapshots])
+        db.executemany("INSERT INTO market_samples VALUES (?,?,?,?,?,?,?,?,?,?)", sample_rows(day))
+    return day
+
+
+def lab_patches(path, day):
+    """Make the app's simulation source (offline_lab) read the synthetic market instead of the 4-symbol fixture."""
+    close = datetime(day.year, day.month, day.day, 14, 31, tzinfo=VN)
+
+    def days(db):
+        return [r[0] for r in db.execute("SELECT DISTINCT substr(cutoff,1,10) FROM snapshots ORDER BY 1 DESC")]
+    return [patch.object(offline_lab, "demo_store", lambda: database(path)),
+            patch.object(offline_lab, "demo_days", days),
+            patch.object(offline_lab, "demo_windows", lambda db, d, symbol=None: stored_windows(db, close, d, symbol))]
+
+
+def build():
     with TemporaryDirectory() as directory:
         path = Path(directory) / "demo.sqlite3"
-        with database(path) as db:
-            save_catalog(db, day.isoformat(), {"HOSE": [{"symbol": s, "stockType": "Stock"} for s in SYMBOLS]})
-            save_batch(db, [(s.at, s) for s in snapshots])
-            db.executemany("INSERT INTO market_samples VALUES (?,?,?,?,?,?,?,?,?,?)", sample_rows(day))
-        close = datetime(day.year, day.month, day.day, 14, 31, tzinfo=VN)
-
-        def days(db):
-            return [r[0] for r in db.execute("SELECT DISTINCT substr(cutoff,1,10) FROM snapshots ORDER BY 1 DESC")]
+        day = prepare(path)
         # Own empty database: the dashboard's pipeline block and event store must not read or write the real one.
-        with patch.object(app, "database", lambda: database(path)), patch.object(app, "DB", path), \
-                patch.object(offline_lab, "demo_store", lambda: database(path)), \
-                patch.object(offline_lab, "demo_days", days), \
-                patch.object(offline_lab, "demo_windows", lambda db, d, symbol=None: stored_windows(db, close, d, symbol)):
-            payload = app.dashboard("demo", None, "ALL")
+        with patch.object(app, "database", lambda: database(path)), patch.object(app, "DB", path):
+            with ExitStack() as stack:
+                for item in lab_patches(path, day):
+                    stack.enter_context(item)
+                payload = app.dashboard("demo", None, "ALL")
     payload["csrf_token"] = ""
     # Drop anything that came from the local database; keep the shape the page expects (catalog is a mapping).
     payload["pipeline"].update(catalog={"HOSE": len(SYMBOLS)}, latest_daily=None, feed=None, processor=None)

@@ -290,9 +290,18 @@ class Bot:
     def register(self):
         self.call("setMyCommands", {"commands": [{"command": c, "description": d} for c, d in COMMANDS]})
 
-    def send(self, text, chat=None):
-        self.call("sendMessage", {"chat_id": chat or self.chat, "text": text, "parse_mode": "HTML",
-                                  "disable_web_page_preview": True})
+    def send(self, text, chat=None, attempts=3):
+        """Send one reply. A reset connection is common on unstable links, and an unanswered message is the worst
+        outcome for the user, so a few quick retries are worth the tiny risk of a duplicate."""
+        for attempt in range(1, attempts + 1):
+            try:
+                self.call("sendMessage", {"chat_id": chat or self.chat, "text": text, "parse_mode": "HTML",
+                                          "disable_web_page_preview": True})
+                return
+            except OSError:
+                if attempt == attempts:
+                    raise
+                time.sleep(1.5 * attempt)
 
     def typing(self, chat):
         try:

@@ -1004,7 +1004,7 @@ async function refresh(poll = false) {
     } catch {
       next = null;
     }
-    if (source === "ssi" && !hasSession(next)) {
+    if (source === "ssi" && !sourceChosen && !hasSession(next)) {
       // Never open on an empty dashboard: with no stored intraday session, show the sample session
       // (clearly labelled) and keep asking for real data, so the page switches by itself once it exists.
       const fallback = await fetchSample(next ? "empty" : "unavailable");
@@ -1466,7 +1466,10 @@ function copyReportMarkdown() {
   });
 }
 
-$("source").addEventListener("change", () => { pinnedDay = null; refresh(); });
+// An explicit choice of SSI FastConnect shows the real state (including its empty states); only the
+// automatic first load falls back to the labelled sample session.
+let sourceChosen = false;
+$("source").addEventListener("change", () => { sourceChosen = true; pinnedDay = null; refresh(); });
 $("scope").addEventListener("change", () => { liveScope = $("scope").value; refresh(); });
 $("day").addEventListener("change", () => {
   pinnedDay = $("day").value === data.days[0] ? null : $("day").value;

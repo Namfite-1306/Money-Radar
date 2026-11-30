@@ -1,0 +1,62 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>recorder</title>
+<canvas id="c" width="1366" height="768"></canvas>
+<script>
+// Plays a timeline of frames on a canvas and records it as H.264 MP4 in real time.
+// Frames are decoded lazily (a few seconds ahead) so thousands of screencast frames do not exhaust memory.
+// Items: {url, dur, fade}. "fade" cross-fades from the previous item (used between slides).
+const FPS = 12, FADE = 0.35, BITRATE = 1100000, AHEAD = 40;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function record(timeline) {
+  const canvas = document.getElementById("c"), ctx = canvas.getContext("2d");
+  const starts = []; let total = 0;
+  for (const item of timeline) { starts.push(total); total += item.dur; }
+  const bitmaps = new Map();
+  const want = index => {
+    if (!bitmaps.has(index) && index < timeline.length)
+      bitmaps.set(index, fetch(timeline[index].url).then(r => r.blob()).then(createImageBitmap));
+    return bitmaps.get(index);
+  };
+  const release = below => { for (const [index, promise] of bitmaps) if (index < below) { promise.then(b => b.close()); bitmaps.delete(index); } };
+  const mime = "video/mp4;codecs=avc1.42E01E";
+  if (!MediaRecorder.isTypeSupported(mime)) throw new Error("MP4/H.264 recording is not supported in this browser");
+  const recorder = new MediaRecorder(canvas.captureStream(FPS), {mimeType: mime, videoBitsPerSecond: BITRATE});
+  const chunks = [];
+  recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  const stopped = new Promise(r => recorder.onstop = r);
+  for (let i = 0; i < Math.min(AHEAD, timeline.length); i++) want(i);
+  ctx.drawImage(await want(0), 0, 0);
+  recorder.start(1000);
+  const t0 = performance.now();
+  let index = 0;
+  while (true) {
+    const t = (performance.now() - t0) / 1000;
+    if (t >= total) break;
+    while (index + 1 < timeline.length && t >= starts[index + 1]) index++;
+    for (let i = index; i < Math.min(index + AHEAD, timeline.length); i++) want(i);
+    release(index - 1);
+    ctx.globalAlpha = 1;
+    ctx.drawImage(await want(index), 0, 0);
+    const into = t - starts[index];
+    if (index > 0 && timeline[index].fade && into < FADE) {
+      ctx.globalAlpha = 1 - into / FADE;
+      ctx.drawImage(await want(index - 1), 0, 0);
+      ctx.globalAlpha = 1;
+    }
+    window.__progress = Math.round(t) + "/" + Math.round(total);
+    await sleep(1000 / FPS);
+  }
+  ctx.drawImage(await want(timeline.length - 1), 0, 0);
+  await sleep(300);
+  recorder.stop();
+  await stopped;
+  const blob = new Blob(chunks, {type: "video/mp4"});
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = ""; const step = 0x8000;
+  for (let i = 0; i < bytes.length; i += step) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+  return {size: bytes.length, seconds: total, base64: btoa(binary)};
+}
+window.record = record;
+</script>
