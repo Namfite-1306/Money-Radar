@@ -18,3 +18,6 @@ export_labels.py
 health.py
 publish.py
 telegram_setup.py
+# Local dashboard server. Vercel treats a root app.py as the single entrypoint for ALL requests,
+# which would bypass api/ and vercel.json and expose the local server instead.
+app.py
