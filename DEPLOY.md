@@ -83,7 +83,7 @@ Nếu bộ thu chưa xuất bản (hoặc `SUPABASE_URL`/`SUPABASE_SERVICE_ROLE_
 
 ## Lệnh Telegram
 
-Bot trả lời `/start`, `/theodoi`, `/thitruong` ngay trong `collect_ssi.py` (chạy ở máy bộ thu, không phải Vercel). Chạy `python telegram_bot.py --register` một lần để menu lệnh hiện ngay trong Telegram.
+Bot trả lời `/start`, `/theodoi`, `/thitruong` (và mọi tin nhắn khác) từ máy bộ thu, không phải Vercel. Nó chỉ trả lời khi có tiến trình đang chạy: `collect_ssi.py` hoặc `python telegram_bot.py --run` (độc lập, không cần khóa SSI). Để bot luôn sống, chạy `scripts\install-tasks.ps1`. Kiểm tra: `python telegram_bot.py --status`; chạy `python telegram_bot.py --register` một lần để menu lệnh hiện trong Telegram.
 
 ## 4. Vận hành hằng ngày
 

@@ -1,4 +1,4 @@
-"""Telegram command bot: /start, /theodoi, /thitruong.
+"""Telegram command bot: /start, /theodoi, /thitruong. Every message gets an answer.
 
 The collector host holds the data, so the bot long-polls ``getUpdates`` from there (Vercel is serverless
 and cannot keep a poller). Only the configured chat may use it. Replies are read-only: they never change
@@ -11,6 +11,7 @@ Telegram cannot colour text, so colour comes from emoji (green/red/yellow circle
 italic and monospace in HTML parse mode. Every dynamic value is HTML-escaped.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
 from datetime import datetime, timedelta
 from html import escape
 import json
@@ -18,7 +19,9 @@ import logging
 import os
 import re
 import time
+from urllib.error import HTTPError
 from urllib.request import Request, build_opener
+from uuid import uuid4
 
 from config import MARKET_VIEW_MIN_PRESSURE, MARKET_VIEW_TOP, TELEGRAM_MAX_AGE, WATCHLIST_LINES
 from health import market_open
@@ -235,18 +238,51 @@ def reply_for(text, now=None, store=None):
 
 
 # ---- Telegram transport -------------------------------------------------------------------
+SLOW_AFTER = 2.5        # seconds of silence before the user is told we are still working
+GIVE_UP_AFTER = 40      # seconds before the user is told it failed
+CLAIM_FRESH = 45        # a poller that refreshed within this many seconds owns the bot
+GUEST_EVERY = 600       # at most one refusal per stranger chat per this many seconds
+
+NOT_TEXT = "📎 Mình chỉ đọc tin nhắn văn bản và lệnh. Gõ /help để xem danh sách lệnh."
+PLAIN_TEXT = ("💬 Mình hiểu các lệnh bắt đầu bằng dấu <b>/</b>:\n"
+              "/theodoi — 📋 mã đang theo dõi\n"
+              "/thitruong — 🌐 mã có dòng tiền biến động\n"
+              "/start — 🛰️ giới thiệu · /help — ❓ hướng dẫn")
+FAILED = "😵 Mình gặp lỗi khi xử lý. Bạn thử lại sau ít phút nhé; nếu lặp lại, kiểm tra bộ thu."
+WORKING = "⏳ Mình đang tính, chờ vài giây nhé…"
+TOO_SLOW = "⚠️ Xử lý quá lâu nên mình dừng lại. Bạn thử gửi lại lệnh sau ít phút; nếu lặp lại, kiểm tra bộ thu."
+
+
+class Conflict(Exception):
+    """Telegram refused getUpdates because another process is already polling this bot."""
+
+
+def compose(text, now, store):
+    """Reply for any text: commands get their answer, everything else gets guidance."""
+    return reply_for(text, now, store) or PLAIN_TEXT
+
+
 class Bot:
-    def __init__(self, token, chat, store=None, opener=None):
+    def __init__(self, token, chat, store=None, opener=None, slow_after=SLOW_AFTER, give_up_after=GIVE_UP_AFTER):
         self.token, self.chat = token, str(chat)
         self.store = store or database
         self.opener = opener or build_opener(NoRedirect())
-        self.warned = set()
+        self.slow_after, self.give_up_after = slow_after, give_up_after
+        self.owner = uuid4().hex
+        self.guests = {}
+        self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="bot-reply")
 
+    # -- Telegram API
     def call(self, method, payload=None, timeout=15):
         url = "https://api.telegram.org/bot{}/{}".format(self.token, method)
         request = Request(url, data=json.dumps(payload or {}).encode(), headers={"Content-Type": "application/json"})
-        with self.opener.open(request, timeout=timeout) as response:
-            result = json.load(response)
+        try:
+            with self.opener.open(request, timeout=timeout) as response:
+                result = json.load(response)
+        except HTTPError as error:
+            if error.code == 409:
+                raise Conflict("Another process is polling this bot") from None
+            raise
         if not result.get("ok"):
             raise ValueError("Telegram rejected " + method)
         return result["result"]
@@ -254,6 +290,17 @@ class Bot:
     def register(self):
         self.call("setMyCommands", {"commands": [{"command": c, "description": d} for c, d in COMMANDS]})
 
+    def send(self, text, chat=None):
+        self.call("sendMessage", {"chat_id": chat or self.chat, "text": text, "parse_mode": "HTML",
+                                  "disable_web_page_preview": True})
+
+    def typing(self, chat):
+        try:
+            self.call("sendChatAction", {"chat_id": chat, "action": "typing"}, timeout=5)
+        except (OSError, ValueError):
+            pass  # cosmetic only
+
+    # -- state
     def offset(self):
         with self.store() as db:
             db.execute(STATE)
@@ -265,29 +312,89 @@ class Bot:
             db.execute(STATE)
             db.execute("INSERT OR REPLACE INTO telegram_state VALUES ('offset', ?)", (str(update_id + 1),))
 
-    def send(self, text):
-        self.call("sendMessage", {"chat_id": self.chat, "text": text, "parse_mode": "HTML",
-                                  "disable_web_page_preview": True})
+    def claim(self, now=None, where="bot"):
+        """Only one process may poll (Telegram rejects two). Refreshes this process's heartbeat."""
+        now = now or datetime.now(VN)
+        with self.store() as db:
+            db.execute(STATE)
+            row = db.execute("SELECT value FROM telegram_state WHERE key='poller'").fetchone()
+            if row:
+                other = json.loads(row[0])
+                fresh = (now - datetime.fromisoformat(other["at"])).total_seconds() < CLAIM_FRESH
+                if fresh and other.get("owner") != self.owner:
+                    return False
+            db.execute("INSERT OR REPLACE INTO telegram_state VALUES ('poller', ?)", (json.dumps(
+                {"owner": self.owner, "pid": os.getpid(), "where": where, "at": now.isoformat()}),))
+        return True
+
+    # -- answering
+    def guest_due(self, chat):
+        last = self.guests.get(chat)
+        if last is not None and time.monotonic() - last < GUEST_EVERY:
+            return False
+        self.guests[chat] = time.monotonic()
+        return True
+
+    def respond(self, text, chat, now):
+        """Compute the reply off the polling thread so a slow query can be announced instead of looking like silence."""
+        future = self.pool.submit(compose, text, now, self.store)
+        try:
+            return future.result(timeout=self.slow_after)
+        except FuturesTimeout:
+            self.typing(chat)
+            try:
+                self.send(WORKING, chat)
+            except (OSError, ValueError):
+                pass
+            try:
+                return future.result(timeout=max(.1, self.give_up_after - self.slow_after))
+            except FuturesTimeout:
+                return TOO_SLOW
+            except Exception:  # noqa: BLE001 - the user must always get an answer
+                logging.exception("Lệnh Telegram lỗi")
+                return FAILED
+        except Exception:  # noqa: BLE001
+            logging.exception("Lệnh Telegram lỗi")
+            return FAILED
 
     def handle(self, update, now=None):
-        message = update.get("message") or {}
-        chat = str((message.get("chat") or {}).get("id", ""))
-        now = now or datetime.now(VN)
-        if chat != self.chat:
-            if chat and chat not in self.warned:
-                self.warned.add(chat)
-                logging.warning("Bỏ qua lệnh Telegram từ cuộc trò chuyện không được phép.")
+        """Answer one update. Returns True when a reply was sent."""
+        message = update.get("message")
+        if not isinstance(message, dict):
             return False
+        info = message.get("chat") or {}
+        chat = str(info.get("id", ""))
+        private = info.get("type") == "private"
+        text = message.get("text")
+        now = now or datetime.now(VN)
+        if not chat:
+            return False
+        if chat != self.chat:
+            # A stranger (or the owner on a different chat) gets one polite answer, with the id needed to fix setup.
+            if private and self.guest_due(chat):
+                self.send("🔒 Bot này là riêng tư. Chat ID của bạn: <code>{}</code>.\n"
+                          "Chủ bot cần đặt <code>TELEGRAM_CHAT_ID</code> bằng số này trong <code>.env</code> "
+                          "rồi khởi động lại bộ thu để dùng bot.".format(escape(chat)), chat)
+                return True
+            return False
+        is_command = isinstance(text, str) and text.startswith("/")
+        if not private and not is_command:
+            return False  # in a group, ordinary chatter is not for us
+        if not isinstance(text, str) or not text.strip():
+            self.send(NOT_TEXT, chat)
+            return True
+        reply = self.respond(text, chat, now)
         sent = message.get("date")
-        if not isinstance(sent, int) or now.timestamp() - sent > TELEGRAM_MAX_AGE:
-            return False  # a command answered hours later is just confusing
-        reply = reply_for(message.get("text"), now, self.store)
-        if reply:
-            self.send(reply)
-        return bool(reply)
+        if isinstance(sent, int) and now.timestamp() - sent > TELEGRAM_MAX_AGE:
+            when = datetime.fromtimestamp(sent, VN).strftime("%H:%M %d/%m")
+            reply = "⏰ <i>Bạn gửi lúc {}, khi đó mình chưa online nên giờ mới trả lời.</i>\n\n".format(when) + reply
+        self.send(reply, chat)
+        return True
 
-    def poll_once(self, wait=10, now=None):
-        """Fetch and answer pending commands; blocks up to ``wait`` seconds when idle."""
+    def poll_once(self, wait=10, now=None, where="bot"):
+        """Fetch and answer pending messages; blocks up to ``wait`` seconds when idle. None = not the poller."""
+        if not self.claim(now, where):
+            return None
         offset = self.offset()
         params = {"timeout": wait, "allowed_updates": ["message"]}
         if offset is not None:
@@ -297,7 +404,7 @@ class Bot:
             try:
                 answered += self.handle(update, now)
             except (OSError, ValueError, KeyError, TypeError) as error:
-                logging.warning("Không trả lời được lệnh Telegram (%s).", type(error).__name__)
+                logging.warning("Không trả lời được tin Telegram (%s).", type(error).__name__)
             self.remember(update["update_id"])
         return answered
 
@@ -311,14 +418,58 @@ def settings():
     return None
 
 
+def run_forever(bot):
+    """Standalone poller (no SSI credentials needed). Exits if the collector already runs the bot."""
+    console_utf8()
+    bot.register()
+    delay = 5
+    print("Bot đang chạy. Nhấn Ctrl+C để dừng.", flush=True)
+    while True:
+        try:
+            if bot.poll_once(where="standalone") is None:
+                print("Một tiến trình khác (thường là collect_ssi.py) đang trả lời lệnh Telegram; thoát.")
+                return 0
+            delay = 5
+        except Conflict:
+            print("Telegram báo có tiến trình khác đang nhận tin của bot này; thoát.")
+            return 1
+        except (OSError, ValueError) as error:
+            logging.warning("Bot gián đoạn (%s). Thử lại sau %s giây.", type(error).__name__, delay)
+            time.sleep(delay)
+            delay = min(delay * 2, 120)
+
+
+def status(config, store=None):
+    """What is the bot doing? Heartbeat of the local poller plus what Telegram still has queued."""
+    bot = Bot(*config, store=store)
+    lines = []
+    with bot.store() as db:
+        db.execute(STATE)
+        row = db.execute("SELECT value FROM telegram_state WHERE key='poller'").fetchone()
+    if row:
+        beat = json.loads(row[0])
+        age = (datetime.now(VN) - datetime.fromisoformat(beat["at"])).total_seconds()
+        alive = age < CLAIM_FRESH
+        lines.append("{} Tiến trình trả lời lệnh ({}): nhịp cuối {:.0f} giây trước".format(
+            "🟢" if alive else "🔴 (không còn chạy)", beat.get("where", "?"), age))
+    else:
+        lines.append("🔴 Chưa có tiến trình nào từng trả lời lệnh. Chạy: python telegram_bot.py --run")
+    info = bot.call("getWebhookInfo")
+    lines.append("Tin đang chờ trên Telegram: {}{}".format(
+        info.get("pending_update_count", 0), " (webhook đang bật, sẽ chặn bot)" if info.get("url") else ""))
+    return "\n".join(lines)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--run", action="store_true", help="chạy bot độc lập (không cần bộ thu hay khóa SSI)")
+    parser.add_argument("--status", action="store_true", help="kiểm tra bot có đang chạy và còn bao nhiêu tin chờ")
     parser.add_argument("--register", action="store_true", help="đăng ký menu lệnh với Telegram")
     parser.add_argument("--preview", metavar="LỆNH", help="in nội dung trả lời (ví dụ: thitruong, 'theodoi HPG')")
     args = parser.parse_args(argv)
     console_utf8()
     if args.preview:
-        print(reply_for("/" + args.preview.lstrip("/")))
+        print(compose("/" + args.preview.lstrip("/"), datetime.now(VN), database))
         return 0
     config = settings()
     if not config:
@@ -327,7 +478,16 @@ def main(argv=None):
         Bot(*config).register()
         print("Đã đăng ký menu lệnh: " + ", ".join("/" + c for c, _ in COMMANDS))
         return 0
-    parser.error("Dùng --register hoặc --preview. Bot chạy cùng collect_ssi.py.")
+    if args.status:
+        print(status(config))
+        return 0
+    if args.run:
+        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+        try:
+            return run_forever(Bot(*config))
+        except KeyboardInterrupt:
+            return 0
+    parser.error("Dùng --run, --status, --register hoặc --preview.")
 
 
 if __name__ == "__main__":

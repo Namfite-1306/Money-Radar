@@ -426,7 +426,10 @@ async def answer_commands(config):
     delay = 5
     while True:
         try:
-            await loop.run_in_executor(None, bot.poll_once)
+            answered = await loop.run_in_executor(None, lambda: bot.poll_once(where="collector"))
+            if answered is None:
+                # `python telegram_bot.py --run` already answers; take over only if it goes quiet.
+                await asyncio.sleep(30)
             delay = 5
         except asyncio.CancelledError:
             raise

@@ -17,7 +17,7 @@ Mỗi mã không lặp cảnh báo cùng chiều trong 15 phút (`MONITOR_COOLDO
 
 Báo cáo cổ phiếu (`/api/stock-report`) chỉ đọc mẫu của đúng mã được hỏi qua `app.stock_monitor`, không dựng lại dashboard và không ghi gì vào cơ sở dữ liệu.
 
-**Lệnh Telegram.** Khi `collect_ssi.py` chạy, bot trả lời ba lệnh (menu lệnh được đăng ký tự động, hoặc chạy `python telegram_bot.py --register`):
+**Lệnh Telegram.** Bot chỉ trả lời khi có một tiến trình đang nhận tin của nó: hoặc `collect_ssi.py` (tự có sẵn), hoặc chạy riêng `python telegram_bot.py --run` (không cần khóa SSI hay bộ thu; `scripts/install-tasks.ps1` đăng ký tác vụ `ForeignFlowRadar-Bot` tự chạy khi đăng nhập). Chỉ một tiến trình được nhận tin cùng lúc (Telegram từ chối hai); nếu hai tiến trình cùng chạy thì tiến trình sau tự nhường. Kiểm tra bot có sống không: `python telegram_bot.py --status` (nhịp tim của tiến trình và số tin đang chờ trên Telegram; chờ > 0 mà không ai trả lời nghĩa là chưa có tiến trình nào chạy). Menu lệnh được đăng ký tự động, hoặc `python telegram_bot.py --register`. Ba lệnh:
 
 | Lệnh | Trả lời |
 |---|---|
@@ -25,7 +25,7 @@ Báo cáo cổ phiếu (`/api/stock-report`) chỉ đọc mẫu của đúng mã
 | `/theodoi` | Các mã trong danh mục theo dõi, sắp theo áp lực lớn nhất; `/theodoi HPG` xem chi tiết một mã |
 | `/thitruong` | Các mã có dòng tiền biến động toàn thị trường: nhóm áp lực mua và áp lực bán nổi bật |
 
-Telegram không đổi được màu chữ, nên màu nằm ở biểu tượng: 🟢 áp lực mua, 🔴 áp lực bán, 🟡 cân bằng, thanh 🟩🟥 theo tỷ trọng, ⭐ mã trong danh mục, 🔥 vượt ngưỡng cảnh báo, kèm chữ đậm và số in đơn cách. Bot chỉ trả lời đúng cuộc trò chuyện có `TELEGRAM_CHAT_ID` (số), chỉ đọc (không đổi danh mục, không gửi cảnh báo), bỏ qua lệnh cũ hơn 10 phút, và ghi rõ khi dữ liệu cũ hoặc ngoài giờ giao dịch. Xem trước nội dung không gửi gì: `python telegram_bot.py --preview thitruong`. Danh mục của `/theodoi` là danh mục đã lưu ở dashboard cục bộ; ngưỡng liệt kê của `/thitruong` nằm trong `config.py` (`MARKET_VIEW_*`).
+Telegram không đổi được màu chữ, nên màu nằm ở biểu tượng: 🟢 áp lực mua, 🔴 áp lực bán, 🟡 cân bằng, thanh 🟩🟥 theo tỷ trọng, ⭐ mã trong danh mục, 🔥 vượt ngưỡng cảnh báo, kèm chữ đậm và số in đơn cách. Mọi tin nhắn đều được trả lời: lệnh lạ hoặc văn bản thường nhận hướng dẫn, ảnh/nhãn dán nhận lời giải thích, lỗi nhận thông báo lỗi. Nếu xử lý quá 2,5 giây bot gửi "⏳ đang tính", quá 40 giây thì báo "⚠️ xử lý quá lâu". Tin gửi lúc bot đang tắt vẫn được trả lời sau, kèm ghi chú giờ gửi. Người lạ (khác `TELEGRAM_CHAT_ID`, phải là số) chỉ nhận một lời từ chối mỗi 10 phút kèm chat ID của họ, không có dữ liệu thị trường; trong nhóm bot chỉ trả lời lệnh, không trả lời trò chuyện. Bot chỉ đọc (không đổi danh mục, không gửi cảnh báo) và ghi rõ khi dữ liệu cũ hoặc ngoài giờ giao dịch. Xem trước nội dung không gửi gì: `python telegram_bot.py --preview thitruong`. Danh mục của `/theodoi` là danh mục đã lưu ở dashboard cục bộ; ngưỡng liệt kê của `/thitruong` nằm trong `config.py` (`MARKET_VIEW_*`).
 
 **Trang web luôn có phiên để xem.** Trang mở vào phiên mới nhất có dữ liệu nội phiên, không phải ngày chỉ có số liệu cuối ngày. Nếu chưa lưu hoặc chưa đọc được dữ liệu SSI (ví dụ bản Vercel chưa xuất bản, hoặc chưa cấu hình Supabase), trang tự hiện một phiên MÔ PHỎNG có biểu ngữ 🧪 và tiếp tục hỏi dữ liệu thật để tự chuyển khi có. Phiên mô phỏng của bản cloud nằm trong `cloud/demo_session.json.gz`, tạo bằng `python build_demo_payload.py` (chỉ dùng dữ liệu tổng hợp, không chứa dữ liệu cục bộ); chạy lại và commit khi cấu trúc dữ liệu của dashboard đổi.
 

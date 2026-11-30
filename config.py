@@ -80,4 +80,4 @@ KEEP_PUT_DAYS = 120       # negotiated-deal frames feed the large-deal label
 MARKET_VIEW_MIN_PRESSURE = 300_000_000   # /thitruong lists windows with at least this much net pressure (VND)
 MARKET_VIEW_TOP = 5                      # per side
 WATCHLIST_LINES = 25                     # keeps /theodoi under Telegram's 4096-character limit
-TELEGRAM_MAX_AGE = 600                   # seconds; older commands are dropped instead of answered late
+TELEGRAM_MAX_AGE = 600                   # seconds; older messages are still answered, with a note that the bot was offline
