@@ -7,6 +7,7 @@ server's "local access only" error). These tests rebuild the upload from ``.verc
 from fnmatch import fnmatch
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -15,6 +16,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parent
 ENTRYPOINT_NAMES = {"app.py", "index.py", "server.py", "main.py", "wsgi.py", "asgi.py", "run.py", "application.py"}
+ALLOWED_ENTRYPOINT = "index.py"   # the WSGI adapter around cloud.handlers
 
 
 def ignore_patterns():
@@ -35,8 +37,15 @@ def uploaded(root=ROOT):
 
 class VercelBundleTests(unittest.TestCase):
     def test_no_framework_entrypoint_is_uploaded(self):
-        stray = [str(p) for p in uploaded() if len(p.parts) == 1 and p.name in ENTRYPOINT_NAMES]
-        self.assertEqual(stray, [], "Vercel would route every request to these instead of api/*.py")
+        stray = [str(p) for p in uploaded() if len(p.parts) == 1 and p.name in ENTRYPOINT_NAMES - {ALLOWED_ENTRYPOINT}]
+        self.assertEqual(stray, [], "Vercel would route every request to these instead of the cloud handlers")
+
+    def test_the_only_entrypoint_is_the_cloud_adapter(self):
+        source = (ROOT / ALLOWED_ENTRYPOINT).read_text(encoding="utf-8")
+        self.assertIn("from cloud.wsgi import application", source)
+        self.assertIn("app = application", source)
+        self.assertFalse(re.search(r"^\s*(import app|from app import)", source, re.M))
+        self.assertIn(ALLOWED_ENTRYPOINT, {p.as_posix() for p in uploaded()})
 
     def test_secrets_and_data_are_never_uploaded(self):
         names = {p.as_posix() for p in uploaded()}

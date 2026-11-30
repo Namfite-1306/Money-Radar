@@ -83,3 +83,9 @@ python -c "import secrets; print(secrets.token_urlsafe(32))"
 - Hàm Vercel trả tối đa 4,5 MB mỗi phản hồi: bản toàn thị trường được nén gzip khi trình duyệt chấp nhận.
 - Hàm RPC `review_event` và RLS chưa được chạy thử trên Postgres thật trong bộ kiểm thử (chỉ kiểm thử với bản giả). Sau khi chạy migration, hãy thử một lần rà soát từ giao diện.
 - Ứng dụng phục vụ một người dùng; chưa có nhiều tài khoản hay phân quyền.
+
+## Xử lý sự cố trên Vercel
+
+- **Mọi URL trả `{"error": "Chỉ chấp nhận truy cập cục bộ cùng nguồn."}`:** Vercel đang chạy `app.py` (máy chủ cục bộ). `app.py` phải nằm trong `.vercelignore`; điểm vào của bản cloud là `index.py` (WSGI, bọc `cloud/handlers.py`). `test_vercel_bundle.py` kiểm tra điều này.
+- **Kiểm tra sau khi deploy:** `/` phải chuyển sang `/login`; `/api/radar` khi chưa đăng nhập phải trả `{"error": "Cần đăng nhập."}` (401). Nếu thấy hai kết quả đó thì hàm cloud đang chạy.
+- Chỉ bản deployment **Ready** mới thay địa chỉ chính. Nếu bản mới lỗi build, tên miền vẫn trỏ về bản cũ và bạn sẽ thấy lỗi cũ; mở **Deployments** và đọc log của bản mới nhất.
