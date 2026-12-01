@@ -1,6 +1,6 @@
 # Kịch bản video trình diễn Foreign Flow Radar
 
-Video (khoảng 3 phút 45 giây, không thuyết minh) quay **thao tác thật trên web**, không có slide giới thiệu; giảng viên không cần chạy mã nguồn. Mỗi bước có một câu phụ đề ngắn ở giữa phía dưới màn hình; con trỏ là vòng tròn xanh. Nhãn vàng **MÔ PHỎNG** và nhãn xanh **DỮ LIỆU SSI THẬT** ở trên cùng cho biết nguồn số liệu.
+Video (khoảng 3 phút, không thuyết minh) quay **thao tác thật trên web**, không có slide giới thiệu; giảng viên không cần chạy mã nguồn. **Phần 1 (khoảng 55 giây) dùng dữ liệu SSI thật cuối ngày** (phiên 30/11/2026, 1.517 mã; các màn nội phiên trống và nêu rõ điều kiện thiếu vì SSI không phát tick nội phiên khi quay), **phần 2 dùng dữ liệu MÔ PHỎNG** có nhãn vàng để minh họa phân tích nội phiên. Mỗi bước có một câu phụ đề ngắn ở giữa phía dưới màn hình; con trỏ là vòng tròn xanh. Nhãn vàng **MÔ PHỎNG** và nhãn xanh **DỮ LIỆU SSI THẬT** ở trên cùng cho biết nguồn số liệu.
 
 Tạo lại video: `py -3.14 qa/demo_video/build.py` (xem đầu tệp; cần Chrome, không cần công cụ video khác; thêm `--no-telegram` để bỏ cảnh Telegram cuối). Tin Telegram được gửi thật **một lần** bằng `py -3.14 qa/demo_video/telegram_demo.py` (nội dung mô phỏng, có nhãn DEMO); video chỉ hiển thị lại các tin đó, không gửi lại.
 
