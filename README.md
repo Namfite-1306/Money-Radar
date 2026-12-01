@@ -75,7 +75,7 @@ Khi chưa có dữ liệu SSI, nguồn **Mô phỏng** dùng chuỗi tổng hợ
 
 Để dùng dữ liệu thật: `cp .env.example .env` (Windows: `Copy-Item .env.example .env`), điền khóa SSI, rồi `python -m pip install -r requirements.txt` và `python collect_ssi.py` (xem mục Thu dữ liệu SSI). Lập lịch tự khởi động: `scripts/install-tasks.ps1` chỉ dành cho Windows; trên Linux/macOS dùng systemd hoặc cron để chạy `python collect_ssi.py` lúc 08:40 các ngày trong tuần và `python health.py --notify` mỗi 5 phút trong giờ giao dịch.
 
-Video trình diễn (MP4, chỉ có chữ trên màn hình, không thuyết minh): kịch bản từng cảnh nằm ở [docs/demo-script.md](docs/demo-script.md); tạo lại bằng `py -3.14 qa/demo_video/build.py` (cần Chrome, không cần công cụ video khác). Video dùng bản sao cơ sở dữ liệu, ghi rõ dữ liệu SSI thật (cuối ngày) với dữ liệu MÔ PHỎNG, không hiện khóa và không gửi Telegram.
+Video trình diễn (MP4, khoảng 3 phút 45 giây, chỉ có chữ trên màn hình): quay thao tác thật trên các chức năng của web và một cảnh Telegram; kịch bản ở [docs/demo-script.md](docs/demo-script.md); tạo lại bằng `py -3.14 qa/demo_video/build.py` (cần Chrome). Video dùng bản sao cơ sở dữ liệu, phân biệt dữ liệu SSI thật (cuối ngày) với dữ liệu MÔ PHỎNG và không hiện khóa.
 
 Đóng góp mã: `python -m pip install -r requirements-dev.txt`, rồi chạy `ruff check .` và `python -m unittest discover -p "test_*.py"` trước khi push. CI còn kiểm tra JavaScript, hợp đồng UX và bản sao sạch theo các lệnh dưới đây.
 

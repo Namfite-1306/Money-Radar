@@ -1,16 +1,15 @@
-"""Build the demo video: every function operated live on the web dashboard (MP4, on-screen Vietnamese text, no narration).
+"""Build the demo video: the web application operated live, one caption per step (MP4, no slides, no narration).
 
     py -3.14 qa/demo_video/build.py                    # capture everything, then record data/deliverables/*.mp4
     py -3.14 qa/demo_video/build.py --capture-only     # (re)capture frames only
     py -3.14 qa/demo_video/build.py --record-only      # (re)record from the captured frames
     py -3.14 qa/demo_video/build.py --fast             # run the whole script quickly without recording (selector check)
-    py -3.14 qa/demo_video/build.py --reuse-facts      # skip re-running tests/scans
+    py -3.14 qa/demo_video/build.py --no-telegram      # leave out the closing Telegram scene
 
 How it works: a headless Chrome (DevTools protocol) operates the real dashboard on a COPY of the local database and
-streams real-time screencast frames; explanation slides are rendered as images; Chrome's MediaRecorder encodes H.264
-MP4 and remux.py rewrites the container. No key is shown (every live frame is scanned for the .env values), no order
-function exists, and Telegram evidence comes from telegram_demo.py (run separately, once: it sends real messages).
-Environment: RUFF=<path to ruff.exe> adds the lint line to the testing slide.
+streams real-time screencast frames; Chrome's MediaRecorder encodes H.264 MP4 and remux.py rewrites the container.
+No key is shown (every step scans the page for the .env values) and no order function exists. The short Telegram
+scene re-displays the messages that telegram_demo.py really sent (run it separately, once).
 """
 import argparse
 import base64
@@ -30,8 +29,6 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT))
 from cdp import Browser  # noqa: E402
-import evidence  # noqa: E402
-import facts  # noqa: E402
 import slides  # noqa: E402
 
 OUT = ROOT / "data" / "deliverables" / "demo-build"
@@ -39,18 +36,18 @@ FRAMES, SLIDES = OUT / "frames", OUT / "slides"
 STATIC, DASH = 8792, 8790
 VIDEO = ROOT / "data" / "deliverables" / "ForeignFlowRadar-Demo.mp4"
 DASH_URL = "http://127.0.0.1:%d" % DASH
-# The web part should last about two minutes: shorter pauses while recording, and a mild speed-up when the
-# live frames are put on the timeline (frame timestamps are divided by SPEED).
-WAIT_SCALE, SPEED = .45, 1.9
+# Target: the web part lasts about 3 minutes. Pauses are shortened while recording (WAIT_SCALE) and the live frames are
+# played slightly faster on the timeline (SPEED).
+WAIT_SCALE, SPEED = .7, 1.15
 TELEGRAM = ROOT / "data" / "deliverables" / "telegram-demo.json"
 
 OVERLAY = """
 (function(chip, kind, caption){
   const style = (id, css) => { let e = document.getElementById(id); if (!e) { e = document.createElement('div'); e.id = id; document.body.appendChild(e); } e.style.cssText = css; return e; };
   if (chip) { const palette = kind === 'real' ? 'background:#12301f;color:#9ee0b4;border:1px solid #2f8f58' : 'background:#3a2a0c;color:#f1ca8c;border:1px solid #b98a2a';
-    style('demo-chip', 'position:fixed;top:12px;left:50%%;transform:translateX(-50%%);z-index:99999;padding:7px 18px;border-radius:999px;font:700 16px Segoe UI,sans-serif;letter-spacing:.3px;' + palette).textContent = chip; }
+    style('demo-chip', 'position:fixed;top:10px;left:50%%;transform:translateX(-50%%);z-index:99999;padding:5px 14px;border-radius:999px;font:700 14px Segoe UI,sans-serif;letter-spacing:.3px;' + palette).textContent = chip; }
   else { const e = document.getElementById('demo-chip'); if (e) e.remove(); }
-  if (caption) style('demo-caption', 'position:fixed;left:0;right:0;bottom:0;z-index:99998;padding:13px 32px;background:rgba(8,14,26,.95);border-top:1px solid #435774;color:#edf4fc;font:600 21px Segoe UI,sans-serif;line-height:1.35').textContent = caption;
+  if (caption) style('demo-caption', 'position:fixed;left:50%%;bottom:26px;transform:translateX(-50%%);z-index:99998;max-width:78%%;padding:12px 24px;border-radius:14px;background:rgba(18,18,20,.93);color:#fff;font:600 20px Segoe UI,sans-serif;line-height:1.35;text-align:center;box-shadow:0 6px 24px rgba(0,0,0,.45)').textContent = caption;
   else { const e = document.getElementById('demo-caption'); if (e) e.remove(); }
 })(%s, %s, %s)
 """
@@ -58,8 +55,7 @@ CURSOR = """
 (function(x, y){
   let c = document.getElementById('demo-cursor');
   if (!c) { c = document.createElement('div'); c.id = 'demo-cursor';
-    c.innerHTML = '<svg width="30" height="30" viewBox="0 0 24 24"><path d="M3 2l7 19 3-8 8-3z" fill="#fff" stroke="#000" stroke-width="1.5" stroke-linejoin="round"/></svg>';
-    c.style.cssText = 'position:fixed;z-index:100000;pointer-events:none;width:30px;height:30px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.6))'; document.body.appendChild(c); }
+    c.style.cssText = 'position:fixed;z-index:100000;pointer-events:none;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%%;border:3px solid #3b82f6;background:rgba(59,130,246,.28);box-shadow:0 0 0 2px rgba(255,255,255,.55)'; document.body.appendChild(c); }
   c.style.left = x + 'px'; c.style.top = y + 'px';
 })(%s, %s)
 """
@@ -179,7 +175,7 @@ class Scene:
         self.wait(settle)
         self.guard()
 
-    def type(self, selector, text, clear=True, settle=1.0, per_char=.035):
+    def type(self, selector, text, clear=True, settle=1.0, per_char=.04):
         self.click(selector, settle=.2)
         if clear:
             self.b.js("(()=>{const e=%s;e.value='';e.dispatchEvent(new Event('input',{bubbles:true}))})()" % element(selector))
@@ -191,7 +187,7 @@ class Scene:
 
     def scroll(self, y, seconds=1.0):
         start = self.b.js("window.scrollY")
-        steps = 1 if self.fast else max(6, int(seconds * WAIT_SCALE / .04))
+        steps = 1 if self.fast else max(5, int(seconds * WAIT_SCALE / .04))
         for i in range(1, steps + 1):
             t = i / steps
             self.b.js("window.scrollTo(0,%d)" % (start + (y - start) * t * t * (3 - 2 * t)))
@@ -215,185 +211,210 @@ DOSSIER_CHART = "js:[...document.querySelectorAll('#event-detail button')].find(
 HOLDINGS_GO = "js:document.querySelector('#holdings-symbol').closest('form').querySelector('button')"
 
 
-def show_dashboard(s):
-    """One continuous live recording: every function of the web application, operated for real."""
+EOD_BUTTON = "js:[...document.querySelectorAll('button')].find(b=>b.textContent.includes('Xem dữ liệu cuối ngày') && b.offsetParent)"
+
+
+def show_real(s):
+    """Part 1: the dashboard on REAL SSI data (end-of-day; the SSI stream delivered no intraday ticks)."""
     s.live_start()
-    # 1 · open: automatic sample session + banner + readiness
-    s.ui("MÔ PHỎNG", "sim", "Chức năng 1 · Mở dashboard: chưa có dữ liệu SSI nội phiên thật nên tự hiện phiên MÔ PHỎNG, có biểu ngữ và nhãn")
-    s.wait(6)
-    s.ui(caption="Thời điểm dữ liệu, nguồn, số mã có cửa sổ hợp lệ, số mã vượt ngưỡng mua/bán")
-    s.scroll(560, 1.4)
+    s.ui("MÔ PHỎNG", "sim", "Mở dashboard: chưa có tick nội phiên thật nên mặc định hiện phiên MÔ PHỎNG, có biểu ngữ báo rõ")
     s.wait(4)
-    s.scroll(0, 1)
-    s.ui(caption="Chức năng 2 · Kiểm tra trước phiên: cấu hình, lưu trữ, kết nối (không hiện khóa)")
-    s.click("details.readiness-body summary", settle=5)
-    # 2 · filters
-    s.ui(caption="Chức năng 3 · Chọn sàn hoặc rổ chỉ số: VN30 → HOSE → HNX (rỗng) → cả 3 sàn")
-    s.choose("#scope", "index:VN30", 3.2)
-    s.choose("#scope", "HOSE", 2.4)
-    s.choose("#scope", "HNX", 3.2)
-    s.choose("#scope", "ALL", 2.4)
-    s.ui(caption="Chức năng 4 · Chọn phiên giao dịch (36 phiên mô phỏng): 17/10 rồi quay lại 20/10")
-    s.choose("#day", "2025-10-17", 3.2)
-    s.choose("#day", "2025-10-20", 2.4)
-    # 3 · stock monitor
-    s.ui(caption="Chức năng 5 · Bảng áp lực mua/bán theo mã: tìm mã “FPT”")
-    s.type("#monitor-search", "FPT", settle=2.5)
-    s.type("#monitor-search", "", settle=1.2)
-    s.ui(caption="Bấm một mã trong bảng để xem báo cáo giao dịch của mã đó")
-    s.click("#monitor-table tbody tr:nth-child(1) button", settle=3.5)
-    s.ui(caption="Chức năng 6 · Báo cáo cổ phiếu: nhập mã “FPT”, bấm Lập báo cáo")
-    s.type("#report-symbol", "FPT", settle=.8)
-    s.click("#report-load", settle=4)
-    s.scroll(int(s.b.js("window.scrollY")) + 220, 1.2)
-    s.wait(3)
-    # 5 · overview
-    s.nav("overview", "Chức năng 7 · Tổng quan: chỉ số, dòng tiền và độ phủ dữ liệu")
-    s.wait(4)
-    s.scroll(480, 1.2)
-    s.wait(4)
-    s.ui(caption="Mở danh sách 10 mã có giá trị mua hoặc bán ròng lớn nhất")
-    s.click("#daily-details summary", settle=3)
-    s.wait(2)
-    # 6 · events
-    s.nav("events", "Chức năng 8 · Sự kiện dòng tiền: lọc theo mã, trạng thái và phương pháp phát hiện")
-    s.type("#event-search", "HPG", settle=2.2)
-    s.type("#event-search", "", settle=1)
-    s.choose("#event-trigger", "strong", 2.4)
-    s.choose("#event-trigger", "all", 1.6)
-    s.ui(caption="Chọn một sự kiện: điều gì đã xảy ra, vì sao được phát hiện")
-    s.click("#event-list button:nth-child(2)", settle=2)
-    s.scroll(560, 1.4)
-    s.wait(6)
-    s.ui(caption="Phản ứng giá và yếu tố nhiễu; kết quả sau sự kiện (ô “—” là thiếu giá hoặc mẫu, không phải 0%)")
-    s.scroll(1000, 1.4)
+    s.ui(caption="Phần 1: chọn nguồn “SSI FastConnect” để xem dữ liệu SSI THẬT")
+    s.choose("#source", "ssi", 3)
+    s.ui("DỮ LIỆU SSI THẬT", "real",
+         "Dữ liệu thật từ SSI: 1.517 mã, các phiên cuối ngày đã lưu (mới nhất 30/11/2026), có giờ lấy dữ liệu")
     s.wait(5)
-    s.ui(caption="Chức năng 9 · Rà soát: chuyển sang “Đang rà soát”, ghi lý do, lưu")
-    s.choose("#review-state", "reviewing", 1.2)
-    s.type("#review-note", "Đối chiếu tick, giá và nhãn thỏa thuận; chưa thấy nhiễu.", settle=1.2)
-    s.click("#review-save", settle=2.5)
-    s.ui(caption="Kết luận “Đã kiểm chứng” cần lý do và phải qua bước Đang rà soát; mỗi lần lưu có khóa phiên bản")
-    s.choose("#review-state", "verified", 1)
-    s.type("#review-note", "Giá và dòng tiền cùng chiều; đối chiếu đủ.", settle=1.2)
-    s.click("#review-save", settle=2.5)
-    s.ui(caption="Lịch sử rà soát: mọi thay đổi trạng thái được ghi lại")
-    s.click("#event-audit summary", settle=3)
+    s.ui(caption="Kiểm tra trước phiên: cấu hình, lưu trữ, kết nối SSI (không hiện khóa)")
+    s.click("details.readiness-body summary", settle=4)
+    s.ui(caption="Chọn sàn hoặc rổ chỉ số thật của SSI: VN30, HOSE, HNX, rồi cả 3 sàn")
+    for value in ("index:VN30", "HOSE", "HNX", "ALL"):
+        s.choose("#scope", value, 1.8)
+    s.ui(caption="Chọn phiên giao dịch: 9 phiên thật đã lưu")
+    s.choose("#day", "2026-11-27", 2.2)
+    s.choose("#day", "2026-11-30", 1.5)
+    s.ui(caption="Chưa có chuỗi nội phiên thật: giao diện nêu rõ điều kiện còn thiếu, không bịa số liệu")
+    s.scroll(560, 1.2)
+    s.wait(5)
+    s.scroll(0, .8)
+    if s.exists(EOD_BUTTON):
+        s.ui(caption="Dữ liệu cuối ngày thật thì có: bấm “Xem dữ liệu cuối ngày”")
+        s.click(EOD_BUTTON, settle=3)
+    else:
+        s.nav("overview")
+    s.ui(caption="Tổng quan thật: VN-Index, VN30, HNX-Index… và số mã có mua/bán ròng cuối ngày")
+    s.wait(4)
+    s.scroll(480, 1)
+    s.wait(3)
+    if s.exists("#daily-details summary"):
+        s.ui(caption="10 mã có giá trị mua hoặc bán ròng lớn nhất trong phiên thật")
+        s.click("#daily-details summary", settle=3)
+        s.scroll(900, 1)
+        s.wait(3)
+    s.nav("monitor", "Báo cáo cổ phiếu từ dữ liệu SSI thật: nhập mã rồi bấm Lập báo cáo")
+    s.type("#report-symbol", "FPT", settle=.6)
+    s.click("#report-load", settle=3)
+    s.wait(3)
+    s.nav("events", "Sự kiện và đánh giá cần chuỗi nội phiên: với dữ liệu thật hôm nay còn trống, giao diện nói rõ")
+    s.wait(4)
+    s.nav("evaluation")
+    s.wait(4)
+
+
+def show_dashboard(s):
+    """Part 2: one continuous live recording on the SIMULATED market (clearly labelled), one caption per step."""
+    s.nav("monitor", "Phần 2: chưa có tick thật nên phân tích nội phiên dùng dữ liệu MÔ PHỎNG (nhãn vàng)")
+    s.ui("MÔ PHỎNG", "sim")
+    s.choose("#source", "demo", 3)
+    s.wait(3)
+    s.ui(caption="Tóm tắt áp lực: số mã có cửa sổ hợp lệ, số mã vượt ngưỡng mua và bán")
+    s.scroll(560, 1.2)
+    s.wait(3)
+    s.scroll(0, .8)
+    s.ui(caption="Kiểm tra trước phiên: cấu hình, lưu trữ, kết nối (không hiện khóa)")
+    s.click("details.readiness-body summary", settle=4)
+    s.ui(caption="Chọn sàn hoặc rổ chỉ số: VN30, HOSE, HNX (chưa có dữ liệu thì để trống), rồi cả 3 sàn")
+    s.choose("#scope", "index:VN30", 2.2)
+    s.choose("#scope", "HOSE", 1.8)
+    s.choose("#scope", "HNX", 2.2)
+    s.choose("#scope", "ALL", 1.5)
+    s.ui(caption="Chọn phiên giao dịch (36 phiên mô phỏng)")
+    s.choose("#day", "2025-10-17", 2.2)
+    s.choose("#day", "2025-10-20", 1.5)
+    s.ui(caption="Bảng áp lực mua/bán theo mã: gõ mã để tìm")
+    s.type("#monitor-search", "FPT", settle=2)
+    s.type("#monitor-search", "", settle=1)
+    s.ui(caption="Báo cáo cổ phiếu: nhập mã rồi bấm Lập báo cáo")
+    s.type("#report-symbol", "FPT", settle=.6)
+    s.click("#report-load", settle=3)
+    s.scroll(int(s.b.js("window.scrollY")) + 220, 1)
+    s.wait(3)
+    s.nav("overview", "Tổng quan: chỉ số, dòng tiền và độ phủ dữ liệu")
+    s.wait(3)
+    s.scroll(480, 1)
     s.wait(2)
+    s.ui(caption="Danh sách 10 mã có giá trị mua hoặc bán ròng lớn nhất")
+    s.click("#daily-details summary", settle=3)
+    s.nav("events", "Sự kiện dòng tiền: lọc theo mã và theo phương pháp phát hiện")
+    s.type("#event-search", "HPG", settle=2)
+    s.type("#event-search", "", settle=.8)
+    s.choose("#event-trigger", "strong", 2)
+    s.choose("#event-trigger", "all", 1)
+    s.ui(caption="Chọn một sự kiện: điều gì đã xảy ra, vì sao được phát hiện, giá phản ứng thế nào")
+    s.click("#event-list button:nth-child(2)", settle=2)
+    s.scroll(560, 1.2)
+    s.wait(4)
+    s.scroll(1000, 1.2)
+    s.wait(3)
+    s.ui(caption="Rà soát: ghi lý do; kết luận “Đã kiểm chứng” phải qua bước “Đang rà soát”")
+    s.choose("#review-state", "reviewing", 1)
+    s.type("#review-note", "Đối chiếu tick, giá và nhãn thỏa thuận; chưa thấy nhiễu.", settle=1)
+    s.click("#review-save", settle=2)
+    s.choose("#review-state", "verified", 1)
+    s.type("#review-note", "Giá và dòng tiền cùng chiều; đối chiếu đủ.", settle=1)
+    s.click("#review-save", settle=2)
+    s.ui(caption="Lịch sử rà soát ghi lại mọi thay đổi trạng thái")
+    s.click("#event-audit summary", settle=3)
     if s.exists(DOSSIER_CHART):
         s.ui(caption="Mở đồ thị và chi tiết của mã trong sự kiện")
-        s.click(DOSSIER_CHART, settle=4)
-        s.wait(5)
-        s.click("#btn-close-symbol", settle=1.5)
-    # 7 · session
-    s.nav("session", "Chức năng 10 · Theo dõi phiên: dòng tiền theo mã và thời gian, phản ứng giá")
-    s.wait(4)
-    s.ui(caption="Đổi khung thời gian: 15 → 30 → 60 phút → lũy kế phiên")
-    for value in ("30", "60", "cum", "15"):
-        s.choose("#timeframe", value, 2.4)
-    s.ui(caption="Chọn mốc kết thúc của cửa sổ")
-    s.choose("#slot", s.b.js("[...document.querySelectorAll('#slot option')].map(o=>o.value)[4]"), 2.4)
+        s.click(DOSSIER_CHART, settle=3)
+        s.wait(3)
+        s.click("#btn-close-symbol", settle=1.2)
+    s.nav("session", "Theo dõi phiên: dòng tiền theo mã và theo thời gian")
+    s.wait(3)
+    s.ui(caption="Đổi khung thời gian (15, 30, 60 phút) và mốc kết thúc của cửa sổ")
+    for value in ("30", "60", "15"):
+        s.choose("#timeframe", value, 1.6)
+    s.choose("#slot", s.b.js("[...document.querySelectorAll('#slot option')].map(o=>o.value)[4]"), 1.6)
     s.ui(caption="Phát lại phiên: các mốc chạy tuần tự, bản đồ nhiệt và xếp hạng đổi theo")
     s.click("#play", settle=1)
-    s.wait(9)
-    s.click("#play", settle=1.5)
-    s.ui(caption="Bản đồ nhiệt: chuyển sang chế độ khớp chủ động toàn thị trường (CVD)")
-    s.scroll(560, 1.2)
-    s.click("#heat-mode-cvd", settle=3)
-    s.click("#heat-mode-foreign", settle=2)
-    s.ui(caption="Bảng xếp hạng theo tỷ trọng: bấm một mã để xem chi tiết")
-    s.click("#ranking tbody tr:nth-child(2) button", settle=2.5)
-    s.wait(3)
-    s.ui(caption="Mở đồ thị giá, dòng tiền lũy kế và CVD của mã")
-    s.click("#detail button", settle=4)
     s.wait(6)
-    s.click("#btn-close-symbol", settle=1.5)
-    s.ui(caption="Danh mục mã: sửa danh sách rồi chỉ xem các mã trong danh mục")
-    s.scroll(0, .8)
-    s.click("#btn-edit-watchlist", settle=1.5)
-    s.type("#watchlist-input", "HPG, FPT, SSI", settle=1.4)
-    s.click("#btn-save-watchlist", settle=2)
-    s.choose("#watchlist-filter", "custom", 3)
-    s.choose("#watchlist-filter", "all", 1.6)
-    s.ui(caption="Phương pháp phát hiện: quy tắc thống kê ↔ Isolation Forest")
+    s.click("#play", settle=1.2)
+    s.ui(caption="Bản đồ nhiệt: đổi sang khớp chủ động toàn thị trường (CVD)")
+    s.scroll(560, 1)
+    s.click("#heat-mode-cvd", settle=2.5)
+    s.click("#heat-mode-foreign", settle=1.5)
+    s.ui(caption="Bấm một mã trong bảng xếp hạng để xem chi tiết và đồ thị")
+    s.click("#ranking tbody tr:nth-child(2) button", settle=2)
+    s.click("#detail button", settle=3)
+    s.wait(3)
+    s.click("#btn-close-symbol", settle=1.2)
+    s.ui(caption="Danh mục mã và phương pháp phát hiện (quy tắc thống kê ↔ Isolation Forest)")
+    s.scroll(0, .6)
+    s.click("#btn-edit-watchlist", settle=1.2)
+    s.type("#watchlist-input", "HPG, FPT, SSI", settle=1)
+    s.click("#btn-save-watchlist", settle=1.5)
+    s.choose("#watchlist-filter", "custom", 2.5)
+    s.choose("#watchlist-filter", "all", 1.2)
     s.center("#method")
-    s.choose("#method", "ai", 3.5)
-    s.choose("#method", "rule", 1.6)
+    s.choose("#method", "ai", 2.5)
+    s.choose("#method", "rule", 1.2)
     s.ui(caption="Xuất dữ liệu: tải CSV và báo cáo phiên")
-    s.scroll(0, .8)
-    s.click("details.export-menu summary", settle=1.4)
-    s.click("#btn-export-csv", settle=1.8)
-    s.click("#btn-daily-report", settle=3.5)
-    s.wait(5)
-    s.click("#btn-copy-report", settle=1.5)
-    s.click("#btn-close-report", settle=1.5)
-    # 8 · symbol
-    s.nav("symbol", "Chức năng 11 · Chi tiết mã: chọn mã và xem phân tích")
-    s.choose("#symbol-picker", "HPG", 1.4)
-    s.click("#symbol-open", settle=4)
-    s.wait(6)
-    s.click("#btn-close-symbol", settle=1.5)
-    s.ui(caption="Danh mục quỹ công bố: tra mã HPG (nguồn công bố có liên kết, không phải lệnh của quỹ trong cửa sổ)")
-    s.type("#holdings-symbol", "HPG", settle=.6)
-    s.click(HOLDINGS_GO, settle=3.5)
-    s.wait(4)
-    # 9 · evaluation
-    s.nav("evaluation", "Chức năng 12 · Đánh giá cảnh báo: kết quả 15 phút, cuối phiên, T+3 so với đối chứng không nhìn trước")
+    s.scroll(0, .6)
+    s.click("details.export-menu summary", settle=1.2)
+    s.click("#btn-export-csv", settle=1.5)
+    s.click("#btn-daily-report", settle=3)
     s.wait(3)
-    s.scroll(330, 1.4)
-    s.wait(8)
-    s.ui(caption="Đổi đơn vị mẫu: đợt sự kiện (khuyến nghị) ↔ từng cửa sổ có chồng lấn")
-    s.choose("#market-study-unit", "window", 3.5)
-    s.choose("#market-study-unit", "episode", 2)
-    s.ui(caption="Chỉ xem phiên đang chọn, rồi tải lại kết quả")
-    s.click("#market-study-current", settle=1.5)
-    s.click("#market-study-refresh", settle=3)
+    s.click("#btn-copy-report", settle=1.2)
+    s.click("#btn-close-report", settle=1.2)
+    s.nav("symbol", "Chi tiết mã: chọn mã và xem phân tích")
+    s.choose("#symbol-picker", "HPG", 1)
+    s.click("#symbol-open", settle=3)
+    s.wait(3)
+    s.click("#btn-close-symbol", settle=1.2)
+    s.ui(caption="Danh mục quỹ công bố: tra theo mã (nguồn công bố có liên kết, không phải lệnh của quỹ)")
+    s.type("#holdings-symbol", "HPG", settle=.5)
+    s.click(HOLDINGS_GO, settle=3)
+    s.wait(3)
+    s.nav("evaluation", "Đánh giá cảnh báo: kết quả 15 phút, cuối phiên, T+3 so với đối chứng không nhìn trước")
+    s.wait(2)
+    s.scroll(330, 1.2)
+    s.wait(6)
+    s.ui(caption="Đổi đơn vị mẫu, chỉ xem phiên đang chọn, rồi tải lại kết quả")
+    s.choose("#market-study-unit", "window", 2.5)
+    s.choose("#market-study-unit", "episode", 1.5)
+    s.click("#market-study-current", settle=1.2)
+    s.click("#market-study-refresh", settle=2.5)
     s.click("#market-study-current", settle=1)
     s.b.wait_for("!!document.querySelector('#market-study-episodes button')", 30)
     s.ui(caption="Mở một đợt sự kiện để xem hồ sơ kiểm chứng chi tiết")
-    s.scroll(560, 1.2)
-    s.click("#market-study-episodes button", settle=4)
-    s.wait(5)
-    s.ui(caption="Đối chiếu dòng tiền ngoại: loại ngày ETF và mã có thỏa thuận lớn")
-    s.click("#exclude-noise", settle=2.5)
-    s.click("#exclude-noise", settle=1.5)
-    s.scroll(1200, 1.6)
-    s.wait(6)
-    # 10 · real SSI chosen explicitly: missing data
-    s.scroll(0, .8)
-    s.nav("monitor", "Chức năng 13 · Chọn rõ “SSI FastConnect”: không tự thay bằng mô phỏng; thiếu dữ liệu được nêu rõ")
-    s.ui("MÔ PHỎNG", "sim")
-    s.choose("#source", "demo", 2)
-    s.choose("#source", "ssi", settle=3)
-    s.ui("DỮ LIỆU SSI THẬT: chưa có nội phiên", "real",
-         "Dữ liệu SSI thật hiện có là cuối ngày (phiên 27/11/2026); chưa có cửa sổ nội phiên, giao diện giải thích điều kiện còn thiếu")
-    s.wait(6)
-    s.scroll(650, 1.4)
-    s.wait(5)
-    s.ui(caption="Báo cáo tài chính từ SSI MCP cần đăng nhập SSI riêng: bấm “Lấy BCTC” báo rõ điều kiện, không dùng khóa FastConnect")
-    s.type("#report-symbol", "HPG", settle=.6)
-    if s.enabled("#report-enrich"):
-        s.click("#report-enrich", settle=4)
-        s.wait(3)
-    s.scroll(0, .8)
-    # 14 · watchlist + notification settings (the form is active only on the SSI source; saved on the demo copy of the DB)
-    s.ui(caption="Chức năng 14 · Danh mục theo dõi và thông báo: mở phần thiết lập")
-    s.click("details.monitor-settings summary", settle=1.5)
-    s.ui(caption="Nhập mã theo dõi, ngưỡng áp lực (tỷ VND), tỷ trọng tối thiểu và bật thông báo khẩn cho danh mục")
-    s.type("#monitor-symbols", "HPG, VCB", settle=.8)
-    s.type("#monitor-net", "1", settle=.5)
-    s.type("#monitor-ratio", "20", settle=.5)
-    if not s.b.js("document.querySelector('#monitor-enabled').checked"):
-        s.click("#monitor-enabled", settle=.8)
-    s.ui(caption="Lưu danh mục: lưu ở máy chủ (bản sao dữ liệu để quay); bộ thu dùng nó để gửi cảnh báo Telegram, xem phần sau")
-    s.click("#monitor-save", settle=3)
+    s.scroll(560, 1)
+    s.click("#market-study-episodes button", settle=3)
     s.wait(4)
-    s.ui(caption="“Tải lại danh mục đã lưu” đưa biểu mẫu về cấu hình đã lưu")
-    s.click("#monitor-reload", settle=2.5)
+    s.ui(caption="Đối chiếu dòng tiền ngoại: loại ngày ETF và mã có thỏa thuận lớn")
+    s.click("#exclude-noise", settle=2)
+    s.click("#exclude-noise", settle=1)
+    s.scroll(1200, 1.2)
+    s.wait(4)
+    s.scroll(0, .8)
+    s.nav("monitor", "Quay lại “SSI FastConnect”: không tự thay bằng mô phỏng; thiếu dữ liệu được nêu rõ")
+    s.choose("#source", "ssi", settle=2.5)
+    s.ui("DỮ LIỆU SSI THẬT", "real",
+         "Dữ liệu SSI thật là cuối ngày (phiên 30/11/2026); chưa có nội phiên nên giao diện nêu điều kiện còn thiếu")
+    s.wait(4)
+    s.scroll(650, 1.2)
     s.wait(3)
+    s.ui(caption="Báo cáo tài chính từ SSI MCP cần đăng nhập SSI riêng: bấm “Lấy BCTC” sẽ báo điều kiện còn thiếu")
+    s.type("#report-symbol", "HPG", settle=.5)
+    if s.enabled("#report-enrich"):
+        s.click("#report-enrich", settle=3)
+        s.wait(2)
+    s.scroll(0, .6)
+    s.ui(caption="Danh mục theo dõi và thông báo: nhập mã, ngưỡng áp lực, tỷ trọng, bật thông báo khẩn rồi lưu")
+    s.click("details.monitor-settings summary", settle=1.2)
+    s.type("#monitor-symbols", "HPG, VCB", settle=.6)
+    s.type("#monitor-net", "1", settle=.4)
+    s.type("#monitor-ratio", "20", settle=.4)
+    if not s.b.js("document.querySelector('#monitor-enabled').checked"):
+        s.click("#monitor-enabled", settle=.6)
+    s.click("#monitor-save", settle=3)
+    s.wait(2)
+    s.ui(caption="Danh mục lưu ở máy chủ; bộ thu dùng nó để gửi cảnh báo Telegram (xem cảnh tiếp theo)")
+    s.click("#monitor-reload", settle=2.5)
+    s.wait(2)
 
 
 def show_error(s, stop_server):
-    s.ui("LỖI KẾT NỐI", "sim", "Chức năng 15 · Mất kết nối máy chủ dữ liệu (đang dừng máy chủ): giao diện báo lỗi rõ ràng, không treo")
+    s.ui("LỖI KẾT NỐI", "sim", "Mất kết nối máy chủ dữ liệu (đang dừng máy chủ): giao diện báo lỗi rõ ràng, không treo")
     stop_server()
     s.scroll(0, .6)
     s.choose("#day", "2026-11-26", settle=3)  # asks the stopped server for another session: the page must say it failed
@@ -402,53 +423,29 @@ def show_error(s, stop_server):
     s.wait(4)
 
 
-def telegram_slides(s):
+def telegram_scene(s):
+    """Two short scenes for the Telegram notification function (messages that were really sent, with their ids)."""
     if not TELEGRAM.is_file():
         raise SystemExit("Chưa có bằng chứng Telegram: chạy py -3.14 qa/demo_video/telegram_demo.py (gửi tin thật, một lần).")
     messages = json.loads(TELEGRAM.read_text(encoding="utf-8"))["messages"]
 
-    def convert(item, size=18):
+    def convert(item, size):
         html = item["text"] if item.get("html") else slides.escape(item["text"])
         return {"side": item["side"], "html": html, "time": item["time"], "message_id": item["message_id"], "size": size}
-    alert, rest = messages[0], messages[1:]
-    note = "Gửi bằng mã gửi thông báo của bộ thu; Telegram trả message_id. Số liệu mô phỏng (có nhãn DEMO)."
-    s.slide("t1-alert", slides.chat("Chức năng 16 · Thông báo Telegram: cảnh báo danh mục (bộ thu gửi khi mã trong danh mục vượt ngưỡng)",
-                                    [convert(alert, 22)], note=note), 16)
-    titles = (("Chức năng 17 · Lệnh /start: giới thiệu, danh sách lệnh, trạng thái thông báo", 19),
-              ("Chức năng 18 · Lệnh /theodoi: các mã trong danh mục theo dõi", 20),
-              ("Chức năng 19 · Lệnh /thitruong: mã có dòng tiền biến động toàn thị trường", 17))
-    for index, (title, size) in enumerate(titles):
-        pair = rest[index * 2:index * 2 + 2]
-        s.slide("t%d-command" % (index + 2), slides.chat(title, [convert(m, size) for m in pair], note=note), 16)
+    note = "Tin gửi thật qua Telegram (số liệu mô phỏng, có nhãn DEMO); Telegram trả message_id để chứng minh đã gửi."
+    s.slide("t1-alert", slides.chat("Telegram: bộ thu tự gửi cảnh báo khi mã trong danh mục theo dõi vượt ngưỡng",
+                                    [convert(messages[0], 22)], note=note), 9)
+    s.slide("t2-market", slides.chat("Telegram: người dùng gõ /thitruong, bot trả về các mã có dòng tiền biến động",
+                                     [convert(m, 15) for m in messages[-2:]], note=note), 9)
 
 
-def closing(s, data):
-    s.slide("c1-checklist", slides.checklist(), 18)
-    s.slide("c2-testing", slides.testing(data["tests"], data["ruff"]), 14)
-    s.slide("c3-security", slides.security(data["scan"]), 13)
-    s.slide("c4-limits", slides.limits(), 16)
-    s.slide("c5-end", slides.ending(), 5)
-
-
-def capture(reuse_facts=False, fast=False, refresh_evidence=False):
+def capture(fast=False, telegram=True):
     shutil.rmtree(OUT, ignore_errors=True)
     FRAMES.mkdir(parents=True)
     SLIDES.mkdir(parents=True)
     from radar import load_env
     load_env()
     os.environ["SSI_MCP_ACCESS_TOKEN"] = ""  # the report button must never reach SSI MCP during the demo
-    cache = ROOT / "data" / "deliverables" / "demo-facts.json"
-    if reuse_facts and cache.is_file():
-        data = json.loads(cache.read_text(encoding="utf-8"))
-        data["tests"] = tuple(data["tests"])
-    else:
-        data = facts.database_facts()
-        data.update(facts.test_facts())
-        data["scan"] = facts.secret_scan()
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        cache.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    proof = evidence.collect(refresh=refresh_evidence)
-    print("facts:", {k: v for k, v in data.items() if k in ("tests", "ruff", "scan")}, "| ssi:", proof["output"], flush=True)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", STATIC), partial(Static, directory=str(OUT)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     env = dict(os.environ, RADAR_ROOT=str(ROOT), DEMO_PORT=str(DASH), PYTHONIOENCODING="utf-8")
@@ -461,27 +458,15 @@ def capture(reuse_facts=False, fast=False, refresh_evidence=False):
         dash.terminate()
         dash.wait(timeout=10)
     try:
-        scene.slide("a1-title", slides.title(), 5)
-        scene.slide("a2-problem", slides.problem(), 13)
-        scene.slide("a3-architecture", slides.architecture(), 13)
-        counts = "\n".join("%-42s %s" % (label, format(count, ",")) for label, count in proof["counts"])
-        scene.slide("b1-ssi-api", slides.terminal(
-            "SSI API → lưu dữ liệu: gọi SSI thật, đối chiếu và đếm dữ liệu đã lưu",
-            [(proof["command"], proof["output"]), ("type data\\ssi-HPG.csv", "\n".join(proof["csv"])),
-             ("sqlite3 data/radar-ssi.sqlite3  (đếm bản ghi)", counts)],
-            "DỮ LIỆU SSI THẬT · gọi REST ngay khi quay", "real",
-            "Khóa API nằm trong .env và không hiển thị. HPG 25–27/11/2026: ngoại mua, bán và ròng theo SSI securitiesSummary."), 20)
-        scene.slide("b2-real-data", slides.real_data(data), 14)
-        scene.slide("b3-connection", slides.connection_log(data), 12)
-        scene.slide("b4-tick-rule", slides.tick_rule(facts.tick_rule_example()), 16)
         scene.b.goto(DASH_URL + "/", wait=1.5)
         scene.b.wait_for("document.querySelector('#sample-note') && !document.querySelector('#sample-note').hidden", 40)
-        scene.wait(2.5)
+        scene.wait(2)
+        show_real(scene)
         show_dashboard(scene)
         show_error(scene, stop_server)
         scene.live_stop()
-        telegram_slides(scene)
-        closing(scene, data)
+        if telegram:
+            telegram_scene(scene)
     finally:
         browser.close()
         if dash.poll() is None:
@@ -530,10 +515,9 @@ if __name__ == "__main__":
     parser.add_argument("--capture-only", action="store_true")
     parser.add_argument("--record-only", action="store_true")
     parser.add_argument("--fast", action="store_true", help="run the script quickly without recording (selector check)")
-    parser.add_argument("--reuse-facts", action="store_true", help="skip re-running tests/scans; reuse the last results")
-    parser.add_argument("--refresh-evidence", action="store_true", help="call SSI again for the REST evidence")
+    parser.add_argument("--no-telegram", action="store_true", help="leave out the closing Telegram scene")
     args = parser.parse_args()
     if not args.record_only:
-        capture(args.reuse_facts, args.fast, args.refresh_evidence)
+        capture(args.fast, not args.no_telegram)
     if not args.capture_only and not args.fast:
         record()

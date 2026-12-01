@@ -207,7 +207,7 @@ def chat(title, messages, chip="TIN NHẮN TELEGRAM THẬT · nội dung mô ph�
                 'max-width:820px;font-size:%dpx;line-height:1.42;white-space:pre-wrap">%s<div style="font-size:14px;color:#8fa6c0;'
                 'margin-top:6px;text-align:right">%s · %s</div></div></div>') % (
             side, color, item.get("size", 18), item["html"], escape(item["time"]), escape(proof))
-    return page('<h2>%s</h2><div class="card" style="flex:1;display:flex;flex-direction:column;gap:12px;overflow:hidden;'
+    return page('<h2 style="margin-right:340px">%s</h2><div class="card" style="flex:1;display:flex;flex-direction:column;gap:12px;overflow:hidden;'
                 'background:#0f1b2d">%s</div><div class="foot">%s</div>' % (
                     escape(title), "".join(bubble(m) for m in messages), escape(note)), chip, kind)
 
