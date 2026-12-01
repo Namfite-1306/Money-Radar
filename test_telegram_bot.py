@@ -15,7 +15,7 @@ from radar import VN, database
 
 START = datetime(2026, 11, 16, 9, 15, tzinfo=VN)   # Monday, market open
 NOW = START + timedelta(minutes=8, seconds=10)
-CHAT = "7266845642"
+CHAT = "123456789"
 ALLOWED_TAGS = {"b", "i", "code"}
 
 

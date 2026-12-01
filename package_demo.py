@@ -16,8 +16,8 @@ def source_files(root=ROOT):
                  "pyproject.toml", ".python-version", ".env.example", ".gitignore", ".gitattributes", ".vercelignore", "market-context.json", "vercel.json"]:
         path = root/name
         if path.is_file(): files.append(path)
-    extensions = {".py", ".html", ".js", ".cjs", ".css", ".ps1", ".md", ".yml", ".yaml", ".sql"}
-    for directory in ["web", "cloud", "api", "scripts", "qa", ".github", "supabase"]:
+    extensions = {".py", ".html", ".js", ".cjs", ".css", ".ps1", ".md", ".yml", ".yaml", ".sql", ".gz"}
+    for directory in ["web", "cloud", "api", "scripts", "qa", "docs", ".github", "supabase"]:
         files.extend(p for p in (root/directory).rglob("*") if p.is_file() and p.suffix in extensions and "__pycache__" not in p.parts)
     return sorted({p for p in files if not p.is_symlink()}, key=lambda p:str(p.relative_to(root)))
 
